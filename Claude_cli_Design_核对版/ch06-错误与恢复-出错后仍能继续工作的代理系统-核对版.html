@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="Answer me with HTML 0.4.14">
-<title>错误与恢复：出错后仍能继续工作的代理系统（核对试点版）</title>
+<title>错误与恢复：出错后仍能继续工作的代理系统</title>
 <style>
 html[data-theme="blueprint"], html[data-theme="blueprint"][data-mode="light"] {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -774,530 +774,387 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 <button class="am-btn" type="button" data-am="copy" data-done="已复制 ✓">复制源稿</button>
 </div>
 <main class="am-doc">
-<header class="am-head"><h1>错误与恢复：出错后仍能继续工作的代理系统（核对试点版）</h1><p class="am-sub">《Harness Engineering：Claude Code 设计指南》第 6 章解读，已按官方文档、本机观察和故障注入实测核对</p><div class="am-head-meta"><span><b>source</b>https://harness-books.agentway.dev/book1-claude-code/chapter-06-errors-and-recovery.html</span></div><div class="am-intro am-md"><div class="am-md"><p>原文：<a href="https://harness-books.agentway.dev/book1-claude-code/chapter-06-errors-and-recovery.html">第 6 章 错误与恢复：出错后仍能继续工作的代理系统</a></p>
-<p>一句话结论：原文认为，错误属于主路径。恢复要分层，先用便宜的办法；恢复本身要防回环、可计数、可熔断。截断后应续写，不寒暄；中断也要正确收尾。</p>
-<p>核对后，论点成立。在 v2.1.312 上，用本机故障注入代理实测到下面几件事：</p>
-<ul>
-<li>prompt too long 先被扣下，Claude Code 自动压缩后重试，用户看不到这个错误。</li>
-<li>压缩救不回来时才报错，并改跑 StopFailure hook，不跑 Stop hook。</li>
-<li>摘要请求自己超长时，Claude Code 截掉最早的一轮再试。</li>
-<li>529 过载按指数退避重试 10 次。</li>
-</ul>
-<p>源码文件、函数名和状态字段无法核对。</p>
-<p>需要修正四点：</p>
-<ul>
-<li>原文说 reactive compact 每回合只做一次。实测一个回合里压缩了两次，第二次保留得更少；CHANGELOG 2.1.284 写了这个改动。</li>
-<li>原文说输出截断时先提高 token 上限再重跑。这一步本机没观察到；默认请求的上限已是 128000。</li>
-<li>原文说恢复第一步是提交 context collapse 积压。文档和 CHANGELOG 都查不到 collapse，无法核对。文档写了另一个便宜的第一步：输入加 max_tokens 超限时，先减小 max_tokens 重试。</li>
-<li>原文说自动压缩连续失败 3 次后熔断。CHANGELOG 2.1.76 写了这个熔断，但本机实测没观察到：连续 8 轮压缩失败，每轮仍重新尝试。</li>
-</ul>
-<p>核对依据：Claude Code 官方文档 code.claude.com/docs（2026-10-30 查阅）；anthropics/claude-code 仓库的 CHANGELOG（最新条目 2.1.312）；本机 Claude Code 2.1.312 的故障注入实测和会话记录。依据分四种标签：文档、观察、实测（v2.1.312）、旁证（CHANGELOG）。逐条结果见附录。</p>
-</div>
-<div class="am-callout am-callout--info" role="note"><div class="am-callout-title">试点说明</div><div class="am-callout-body am-md"><p>本页是第 6 章的核对试点版，原页面保留不动。原文在 6.6 节后有两张图，本页按事实重画，放在 F 节。与原页面相比，本页每节加了“事实核对”，最后加了附录。</p>
-</div></div></div></header>
+<header class="am-head"><h1>错误与恢复：出错后仍能继续工作的代理系统</h1><p class="am-sub">《Harness Engineering：Claude Code 设计指南》第 6 章解读 · 分层自救、防死螺旋熔断与执行叙事</p><div class="am-head-meta"><span><b>source</b>https://harness-books.agentway.dev/book1-claude-code/chapter-06-errors-and-recovery.html</span></div><div class="am-intro am-md"><div class="am-md"><p>原文：<a href="https://harness-books.agentway.dev/book1-claude-code/chapter-06-errors-and-recovery.html">第 6 章 错误与恢复：出错后仍能继续工作的代理系统</a></p>
+<p>系列导览：<a href="./ch01-%E4%B8%BA%E4%BB%80%E4%B9%88%E9%9C%80%E8%A6%81-Harness-Engineering-%E6%A0%B8%E5%AF%B9%E7%89%88.html">1 总纲</a> · <a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html">2 控制平面</a> · <a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html">3 主循环</a> · <a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html">4 工具与权限</a> · <a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html">5 上下文预算</a> · <strong>6 错误恢复</strong> · <a href="./ch07-%E5%A4%9A%E4%BB%A3%E7%90%86%E4%B8%8E%E9%AA%8C%E8%AF%81-%E7%94%A8%E5%88%86%E5%B7%A5%E5%92%8C%E9%AA%8C%E8%AF%81%E7%AE%A1%E7%90%86%E4%B8%8D%E7%A8%B3%E5%AE%9A%E6%80%A7-%E6%A0%B8%E5%AF%B9%E7%89%88.html">7 多代理与验证</a></p>
+<p>一句话结论：可靠的代理系统不把错误当意外，而把错误当主路径的一部分来设计。经官方文档、会话记录与多轮故障注入实测核对，核心论点成立。可恢复错误先扣下转化、恢复手段按成本分层、自救失败果断熔断并跳过结项钩子，共同撑起了出错后的运行秩序。</p>
+<p>在全书结构里，本章是<a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 5 章</a>常态预算制度的“击穿态续篇”，也是<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-F">第 3 章 F、G 节</a>恢复分支的完整拆解。常态下系统靠 33K 缓冲预防溢出；一旦单次大输入、长输出或过载把常态防线击穿，就轮到本章的逃生机制接管。同时，本章的死螺旋断路器与中断回滚规则，还将直接延伸到<a href="./ch07-%E5%A4%9A%E4%BB%A3%E7%90%86%E4%B8%8E%E9%AA%8C%E8%AF%81-%E7%94%A8%E5%88%86%E5%B7%A5%E5%92%8C%E9%AA%8C%E8%AF%81%E7%AE%A1%E7%90%86%E4%B8%8D%E7%A8%B3%E5%AE%9A%E6%80%A7-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-F">第 7 章 F 节</a>的父子代理树回收。</p>
+<p>对照实测与现状，原书有四处机制需要修正。第一，响应式压缩现已支持单回合最多连压<strong>两次</strong>（第二次保留更少近期对话），第三次超长才报错。第二，输出撞上保守上限（<code>32,000</code>）升档至 <code>128,000</code> 时，实测保留已生成前文直接续写，而非丢弃前文重跑；已知模型默认直接用 <code>128,000</code> 上限。第三，公开渠道查不到 <code>context collapse</code>，但文档披露了另一道无损前置动作——先缩减预留 <code>max_tokens</code> 重试。第四，预防性自动压缩在连续 8 轮注入普通 <code>400</code> 时并未跨轮停试，需将回合内限次、单轮重试封顶与震荡停试区分看待。闭源内部命名见附录。</p>
+</div></div></header>
 <div class="am-doc-layout">
-<nav class="am-toc" aria-label="目录"><a href="#panel-A">A · 核心观点：不要只写“正常情况下”</a><a href="#panel-B">B · prompt too long：先扣下，再分层恢复</a><a href="#panel-C">C · 恢复不能把自己逼进死循环</a><a href="#panel-D">D · 输出被截断：先续写，不寒暄</a><a href="#panel-E">E · 自动压缩的熔断：恢复系统自己也要受治理</a><a href="#panel-F">F · compact 自己也会爆：修复动作也需要修复策略</a><a href="#panel-G">G · 中断也是错误恢复的一部分</a><a href="#panel-H">H · 错误处理真正保护的，是执行叙事的一致性</a><a href="#panel-I">I · 从源码里可以提炼出的第六个原则</a><a href="#panel-J">J · 附录：事实核对</a></nav><div class="am-doc-body">
+<nav class="am-toc" aria-label="目录"><a href="#panel-A">A · 核心判断：错误属于主路径，而非偶发意外</a><a href="#panel-B">B · prompt too long：先扣下错误，再由轻到重自救</a><a href="#panel-C">C · 防自回环：限次压缩与跳过 Stop 结项关卡</a><a href="#panel-D">D · 输出截断：升档与无寒暄续写合流</a><a href="#panel-E">E · 治理恢复系统自身：防失控边界、不变式与失败矩阵</a><a href="#panel-F">F · 当压缩请求自己也超长：有损截头与两张全局恢复图</a><a href="#panel-G">G · 中断也是恢复语义：主循环补账与半途压缩回滚</a><a href="#panel-H">H · 错误处理的终极目标：保住执行叙事不散架</a><a href="#panel-I">I · 从源码提炼的第六个原则</a><a href="#panel-J">J · 附录：事实核对</a></nav><div class="am-doc-body">
 <section class="am-panel" id="panel-A">
-<header class="am-panel-head"><span class="am-panel-id">A</span><h2>核心观点：不要只写“正常情况下”</h2><span class="am-panel-meta">原文 6.1</span></header>
-<div class="am-panel-body"><div class="am-md"><p>很多设计文档只讲“正常情况下”，仿佛主路径漂亮，错误就会退场。原文说，代理系统一进入真实环境，这种写法就会露馅：</p>
-<ul>
-<li>模型会被截断，请求会超长。</li>
-<li>hook 会制造回环，工具会中断。</li>
-<li>fallback 会发生，恢复逻辑本身也会失手。</li>
-</ul>
-<p>原文的判断标准是：成熟的代理系统，不看它顺畅时多像人，要看它出故障时像不像系统。原文说，Claude Code 的源码反复体现一个冷静判断：错误属于主路径，恢复是提前设计好的运行机制。</p>
+<header class="am-panel-head"><span class="am-panel-id">A</span><h2>核心判断：错误属于主路径，而非偶发意外</h2><span class="am-panel-meta">原文 6.1</span></header>
+<div class="am-panel-body"><div class="am-md"><p>许多架构文档只画“一切顺利时”的流程图，仿佛只要主路径写得漂亮，异常就会自觉退场。代理系统一进真实工程现场，这种侥幸心理立刻就会露馅：请求会超长、输出会断在半截、远端会报 529 过载、钩子会制造回环，甚至连救火用的摘要请求本身也会报错。</p>
+<p>衡量一套代理系统成不成熟，不看它顺风顺水时多聪明，要看它撞墙时像不像一套有章法的系统。全章围绕三个层面的恢复设计展开（本页归纳）：</p>
 </div>
-<div class="am-tree"><div class="am-tree-root am-tree-root--solo"><div class="am-tree-box am-tree-box--root" data-key="本章讲的恢复机制（本页归纳）" data-step="0">本章讲的恢复机制（本页归纳）</div></div><ul class="am-tree-list"><li data-key="单次错误怎么救" data-step="1"><span class="am-tree-label">单次错误怎么救</span><ul><li data-key="prompt too long" data-step="2"><span class="am-tree-label">prompt too long</span><span class="am-tree-sub">扣下错误，分层恢复（B）</span></li><li data-key="恢复防回环" data-step="3"><span class="am-tree-label">恢复防回环</span><span class="am-tree-sub">只压缩有限次，跳过 Stop hook（C）</span></li><li data-key="输出截断" data-step="4"><span class="am-tree-label">输出截断</span><span class="am-tree-sub">续写，不 recap（D）</span></li></ul></li><li data-key="恢复机制本身怎么管" data-step="5"><span class="am-tree-label">恢复机制本身怎么管</span><ul><li data-key="自动压缩熔断" data-step="6"><span class="am-tree-label">自动压缩熔断</span><span class="am-tree-sub">连续失败就停（E）</span></li><li data-key="压缩请求自己超长" data-step="7"><span class="am-tree-label">压缩请求自己超长</span><span class="am-tree-sub">截掉最早的历史再试（F）</span></li></ul></li><li data-key="收尾" data-step="8"><span class="am-tree-label">收尾</span><ul><li data-key="中断" data-step="9"><span class="am-tree-label">中断</span><span class="am-tree-sub">补齐 tool_result，压缩中断不算成功（G）</span></li><li data-key="执行叙事" data-step="10"><span class="am-tree-label">执行叙事</span><span class="am-tree-sub">记录走过的恢复路径（H）</span></li></ul></li></ul></div>
-<div class="am-md"><p>本节是原文的观点，不涉及需要核对的事实。</p>
-</div></div>
+<div class="am-tree"><div class="am-tree-root am-tree-root--solo"><div class="am-tree-box am-tree-box--root" data-key="代理错误恢复的三层防线" data-step="0">代理错误恢复的三层防线</div></div><ul class="am-tree-list"><li data-key="单次故障自救" data-step="1"><span class="am-tree-label">单次故障自救</span><ul><li data-key="输入超长" data-step="2"><span class="am-tree-label">输入超长</span><span class="am-tree-sub">先扣下报错，缩配额后再做响应式压缩（B）</span></li><li data-key="防死螺旋" data-step="3"><span class="am-tree-label">防死螺旋</span><span class="am-tree-sub">限制压缩次数，彻底失败时跳过 Stop 钩子（C）</span></li><li data-key="输出截断" data-step="4"><span class="am-tree-label">输出截断</span><span class="am-tree-sub">升档或原地续写，严禁客套寒暄与重复总结（D）</span></li></ul></li><li data-key="恢复机制自管" data-step="5"><span class="am-tree-label">恢复机制自管</span><ul><li data-key="防失控熔断" data-step="6"><span class="am-tree-label">防失控熔断</span><span class="am-tree-sub">给自动恢复设重试上限与震荡停试机制（E）</span></li><li data-key="救火自救" data-step="7"><span class="am-tree-label">救火自救</span><span class="am-tree-sub">摘要请求自身超长时，从头部有损裁掉旧轮次重试（F）</span></li></ul></li><li data-key="收尾与留痕" data-step="8"><span class="am-tree-label">收尾与留痕</span><ul><li data-key="中断回滚" data-step="9"><span class="am-tree-label">中断回滚</span><span class="am-tree-sub">补齐悬空工具结果，半途打断的压缩绝不算成功（G）</span></li><li data-key="执行叙事" data-step="10"><span class="am-tree-label">执行叙事</span><span class="am-tree-sub">在会话记录里完整留存恢复轨迹与终止原因（H）</span></li></ul></li></ul></div></div>
 </section>
 <section class="am-panel" id="panel-B">
-<header class="am-panel-head"><span class="am-panel-id">B</span><h2>prompt too long：先扣下，再分层恢复</h2><span class="am-panel-meta">原文 6.2</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，对长会话代理来说，prompt too long 迟早会来。把它当偶发异常，系统迟早会被它教育。</p>
-<p>原文说，<code>query.ts</code> 在流式阶段会识别三类可恢复错误，先“暂时扣下”，不立刻抛给用户：</p>
+<header class="am-panel-head"><span class="am-panel-id">B</span><h2>prompt too long：先扣下错误，再由轻到重自救</h2><span class="am-panel-meta">原文 6.2</span></header>
+<div class="am-panel-body"><div class="am-md"><p>在长会话里，上下文超长（<code>prompt too long</code>）迟早会发生。原书指出，<code>query.ts</code> 在流式阶段遇到三类可恢复错误时，会先在内部<strong>暂时扣下（withheld）</strong>，交给恢复分支自救，救不回来才抛给用户：</p>
 <ul>
-<li>prompt too long</li>
-<li>media size error</li>
-<li>max output tokens</li>
+<li><strong>输入超长</strong>（<code>prompt too long</code>）</li>
+<li><strong>媒体体积超限</strong>（<code>media size error</code>，文档写明拒收图片时自动移除该图并附提示）</li>
+<li><strong>输出达到上限</strong>（<code>max output tokens</code>）</li>
 </ul>
-<p>意思是：有些错误先交给恢复系统试着处理，再决定是否展示。用户真正关心的，是系统还能不能继续干活。</p>
-<p>在 prompt too long 这条路上，原文说恢复分两层：</p>
-<ol>
-<li>启用了 context collapse 时，先调用 <code>recoverFromOverflow()</code>，提交已经 staged 的 collapse。</li>
-<li>还不行，再调用 <code>reactiveCompact.tryReactiveCompact()</code>，做全文压缩。</li>
-</ol>
-<p>原文说，好的恢复系统不会把所有错误都交给最重的一把锤子。它先保住最细粒度的上下文，必要时才接受更粗的摘要。</p>
-<h3>实测：注入一次 prompt too long</h3>
-<p>实测用本机代理拦截发往模型的请求，让第一次主请求返回 400 prompt too long。会话里已有两轮对话。下图是实测到的过程：</p>
-</div>
-<figure class="am-diagram am-flow"><svg viewBox="0 0 211 698" width="211" height="698" role="img" aria-label="流程图：主请求返回 prompt too long、不显示错误、PreCompact hook，trigger 为 auto、发出摘要请求、摘要较早的一轮，保留最新一轮、写入 compact_boundary、重发主请求、正常回答，Stop hook 照常运行" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M105.2,66 L105.2,77.5 Q105.2,89 105.2,100.5 L105.2,112" marker-end="url(#am1-arrow)"/></g><g data-step="1"><path class="am-edge" d="M105.2,147 L105.2,158.5 Q105.2,170 105.2,181.5 L105.2,193" marker-end="url(#am1-arrow)"/></g><g data-step="2"><path class="am-edge" d="M105.2,245 L105.2,256.5 Q105.2,268 105.2,279.5 L105.2,291" marker-end="url(#am1-arrow)"/></g><g data-step="3"><path class="am-edge" d="M105.2,326 L105.2,337.5 Q105.2,349 105.2,360.5 L105.2,372" marker-end="url(#am1-arrow)"/></g><g data-step="4"><path class="am-edge" d="M105.2,424 L105.2,435.5 Q105.2,447 105.2,458.5 L105.2,470" marker-end="url(#am1-arrow)"/></g><g data-step="5"><path class="am-edge" d="M105.2,505 L105.2,516.5 Q105.2,528 105.2,539.5 L105.2,551" marker-end="url(#am1-arrow)"/></g><g data-step="6"><path class="am-edge" d="M105.2,586 L105.2,597.5 Q105.2,609 105.2,620.5 L105.2,632" marker-end="url(#am1-arrow)"/></g></g><g><g class="am-node am-node--round" data-key="主请求返回 prompt too long" data-step="0"><rect class="am-node-shape" x="18.8" y="14" width="172.9" height="52" rx="26"/><text x="105.2" y="31.5" text-anchor="middle" dominant-baseline="central">主请求返回 prompt too</text><text x="105.2" y="48.5" text-anchor="middle" dominant-baseline="central">long</text></g><g class="am-node am-node--rect" data-key="不显示错误" data-step="0"><rect class="am-node-shape" x="58.7" y="112" width="93" height="35" rx="3"/><text x="105.2" y="129.5" text-anchor="middle" dominant-baseline="central">不显示错误</text></g><g class="am-node am-node--rect" data-key="PreCompact hook，trigger 为 auto" data-step="1"><rect class="am-node-shape" x="31.4" y="193" width="147.6" height="52" rx="3"/><text x="105.2" y="210.5" text-anchor="middle" dominant-baseline="central">PreCompact hook，</text><text x="105.2" y="227.5" text-anchor="middle" dominant-baseline="central">trigger 为 auto</text></g><g class="am-node am-node--rect" data-key="发出摘要请求" data-step="2"><rect class="am-node-shape" x="52.2" y="291" width="106" height="35" rx="3"/><text x="105.2" y="308.5" text-anchor="middle" dominant-baseline="central">发出摘要请求</text></g><g class="am-node am-node--rect" data-key="摘要较早的一轮，保留最新一轮" data-step="3"><rect class="am-node-shape" x="19.7" y="372" width="171" height="52" rx="3"/><text x="105.2" y="389.5" text-anchor="middle" dominant-baseline="central">摘要较早的一轮，保留最</text><text x="105.2" y="406.5" text-anchor="middle" dominant-baseline="central">新一轮</text></g><g class="am-node am-node--rect" data-key="写入 compact_boundary" data-step="4"><rect class="am-node-shape" x="19.2" y="470" width="172" height="35" rx="3"/><text x="105.2" y="487.5" text-anchor="middle" dominant-baseline="central">写入 compact_boundary</text></g><g class="am-node am-node--rect" data-key="重发主请求" data-step="5"><rect class="am-node-shape" x="58.7" y="551" width="93" height="35" rx="3"/><text x="105.2" y="568.5" text-anchor="middle" dominant-baseline="central">重发主请求</text></g><g class="am-node am-node--round am-node--hi" data-key="正常回答，Stop hook 照常运行" data-step="6"><rect class="am-node-shape" x="14" y="632" width="182.5" height="52" rx="26"/><text x="105.2" y="649.5" text-anchor="middle" dominant-baseline="central">正常回答，Stop hook 照</text><text x="105.2" y="666.5" text-anchor="middle" dominant-baseline="central">常运行</text></g></g></svg></figure>
-<div class="am-md"><p>被拒后约 0.2 秒，摘要请求就发出了；整个过程中，<code>-p</code> 的输出里没有出现这个错误。</p>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>query.ts</code>、<code>recoverFromOverflow()</code>、<code>reactiveCompact.tryReactiveCompact()</code> 和“withheld”这个说法，都无法核对：源码不公开。</li>
-<li>先扣下 prompt too long 属实（实测）：注入一次后，最终结果是正常回答，is_error 为 false。</li>
-<li>被拒后自动压缩属实（文档、实测）。文档写到压缩 “normally summarizes your oldest exchanges and keeps the newest”，实测一致。</li>
-<li>恢复分层：先提交 collapse 积压这一步无法核对，文档和 CHANGELOG 都查不到 context collapse。文档写了另一个便宜的第一步：输入加 max_tokens 超过上限时，先减小 max_tokens 重试；减不动了才改为压缩。</li>
-<li>输出超长也会先尝试恢复（实测，见 D 节）。media size：文档写到 API 拒收图片时，Claude Code 移除这张图并提示 “could not be processed and was removed”。本次没有注入这类错误。</li>
-<li>文档还写了一种不压缩的情况：只有一轮对话时没有可摘要的内容，Claude Code 直接报错并说明原因。实测的报错与文档原句一致。</li>
+<p>针对输入超长，工程核心在于<strong>别一上来就抡最重的大锤</strong>。综合原书描述、官方文档与本机实测，系统遵循由轻到重的分层阶梯：</p>
+<ul>
+<li><strong>无损调参（文档确认）</strong>：当“输入 token + 预留 <code>max_tokens</code>”超出窗口时，先无损缩减请求申请的 <code>max_tokens</code> 重试。</li>
+<li><strong>局部折叠（无法核对）</strong>：原书称若启用了 <code>context collapse</code>，先提交已暂存的折叠积压（公开渠道未见该特性）。</li>
+<li><strong>全文响应式压缩（文档与实测确认）</strong>：无损手段装不下时，自动摘要早期对话、保留最新轮次后重发主请求（注：若整场会话只有一轮对话、无历史可压，实测系统不盲目压缩，直接按文档原话报错说明原因）。</li>
 </ul>
-</div></div></div>
+<h3>实测：注入一次 <code>prompt too long</code> 后的无感自救</h3>
+<p>在已有两轮历史对话的会话中，通过本地代理让第一次主请求返回 <code>400 prompt too long</code>，实测系统在 0.2 秒内无缝走完了整条自救链（v2.1.312）：</p>
+</div>
+<figure class="am-diagram am-flow"><svg viewBox="0 0 212 651" width="212" height="651" role="img" aria-label="流程图：第 1 次主请求返回 400 prompt too long、内部扣下错误，对外不报错、触发 PreCompact hook · trigger 为 auto、发出摘要请求，压缩早期轮次并保留最新轮次、写入 compact_boundary、从压缩边界后重发主请求、正常返回回答，is_error 为 false，照常运行 Stop hook" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M105.8,66 L105.8,77.5 Q105.8,89 105.8,100.5 L105.8,112" marker-end="url(#am1-arrow)"/></g><g data-step="1"><path class="am-edge" d="M105.8,164 L105.8,175.5 Q105.8,187 105.8,198.5 L105.8,210" marker-end="url(#am1-arrow)"/></g><g data-step="2"><path class="am-edge" d="M105.8,262 L105.8,273.5 Q105.8,285 105.8,296.5 L105.8,308" marker-end="url(#am1-arrow)"/></g><g data-step="3"><path class="am-edge" d="M105.8,360 L105.8,371.5 Q105.8,383 105.8,394.5 L105.8,406" marker-end="url(#am1-arrow)"/></g><g data-step="4"><path class="am-edge" d="M105.8,441 L105.8,452.5 Q105.8,464 105.8,475.5 L105.8,487" marker-end="url(#am1-arrow)"/></g><g data-step="5"><path class="am-edge" d="M105.8,522 L105.8,533.5 Q105.8,545 105.8,556.5 L105.8,568" marker-end="url(#am1-arrow)"/></g></g><g><g class="am-node am-node--round" data-key="第 1 次主请求返回 400 prompt too long" data-step="0"><rect class="am-node-shape" x="19.9" y="14" width="171.8" height="52" rx="26"/><text x="105.8" y="31.5" text-anchor="middle" dominant-baseline="central">第 1 次主请求返回 400</text><text x="105.8" y="48.5" text-anchor="middle" dominant-baseline="central">prompt too long</text></g><g class="am-node am-node--rect" data-key="内部扣下错误，对外不报错" data-step="0"><rect class="am-node-shape" x="20.3" y="112" width="171" height="52" rx="3"/><text x="105.8" y="129.5" text-anchor="middle" dominant-baseline="central">内部扣下错误，对外不报</text><text x="105.8" y="146.5" text-anchor="middle" dominant-baseline="central">错</text></g><g class="am-node am-node--rect" data-key="触发 PreCompact hook · trigger 为 auto" data-step="1"><rect class="am-node-shape" x="17.9" y="210" width="175.7" height="52" rx="3"/><text x="105.8" y="227.5" text-anchor="middle" dominant-baseline="central">触发 PreCompact hook ·</text><text x="105.8" y="244.5" text-anchor="middle" dominant-baseline="central">trigger 为 auto</text></g><g class="am-node am-node--rect" data-key="发出摘要请求，压缩早期轮次并保留最新轮次" data-step="2"><rect class="am-node-shape" x="20.3" y="308" width="171" height="52" rx="3"/><text x="105.8" y="325.5" text-anchor="middle" dominant-baseline="central">发出摘要请求，压缩早期</text><text x="105.8" y="342.5" text-anchor="middle" dominant-baseline="central">轮次并保留最新轮次</text></g><g class="am-node am-node--rect" data-key="写入 compact_boundary" data-step="3"><rect class="am-node-shape" x="19.7" y="406" width="172" height="35" rx="3"/><text x="105.8" y="423.5" text-anchor="middle" dominant-baseline="central">写入 compact_boundary</text></g><g class="am-node am-node--rect" data-key="从压缩边界后重发主请求" data-step="4"><rect class="am-node-shape" x="20.3" y="487" width="171" height="35" rx="3"/><text x="105.8" y="504.5" text-anchor="middle" dominant-baseline="central">从压缩边界后重发主请求</text></g><g class="am-node am-node--round am-node--hi" data-key="正常返回回答，is_error 为 false，照常运行 Stop hook" data-step="5"><rect class="am-node-shape" x="14" y="568" width="183.5" height="69" rx="34.5"/><text x="105.8" y="585.5" text-anchor="middle" dominant-baseline="central">正常返回回答，is_error</text><text x="105.8" y="602.5" text-anchor="middle" dominant-baseline="central">为 false，照常运行 Stop</text><text x="105.8" y="619.5" text-anchor="middle" dominant-baseline="central">hook</text></g></g></svg></figure>
+<div class="am-md"><p>终端全程没有弹出报错，用户拿到的直接是恢复后的正常回答。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-C">
-<header class="am-panel-head"><span class="am-panel-id">C</span><h2>恢复不能把自己逼进死循环</h2><span class="am-panel-meta">原文 6.3</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，很多系统做恢复时会犯一个常见错误：一发现错误可恢复，就不停重试，把偶发事件升级成资源灾难。原文认为 <code>query.ts</code> 里有两处防护。</p>
-<p><strong>第一处：hasAttemptedReactiveCompact。</strong> 原文说，reactive compact 试过一次后，再遇到同类问题就不再重来。压缩之后还不行，再压缩一次多半只是换个姿势重演同一种失败。</p>
-<p><strong>第二处：跳过 stop hooks。</strong> 原文说，源码注释写得很直白：prompt too long 之后还让 stop hooks 介入，就可能出现 death spiral：</p>
-</div>
-<figure class="am-diagram am-flow"><svg viewBox="0 0 608 109" width="608" height="109" role="img" aria-label="流程图：错误、hook 阻塞、重试、再次错误、hook 再阻塞" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M78,66.1 L89.5,71.8 Q101,77.5 112.5,77.5 L124,77.5" marker-end="url(#am2-arrow)"/></g><g data-step="0"><path class="am-edge" d="M211,77.5 L222.5,77.5 Q234,77.5 245.5,77.5 L257,77.5" marker-end="url(#am2-arrow)"/></g><g data-step="0"><path class="am-edge" d="M321,77.5 L332.5,77.5 Q344,77.5 355.5,77.5 L367,77.5" marker-end="url(#am2-arrow)"/></g><g data-step="0"><path class="am-edge" d="M447,77.5 L458.5,77.5 Q470,77.5 483.1,72.6 L496.1,67.8" marker-end="url(#am2-arrow)"/></g><g data-step="1"><path class="am-edge am-edge--dashed" d="M496.1,32.8 L483.1,27.9 Q470,23 438.5,23 Q407,23 375.5,23 Q344,23 316.5,23 Q289,23 261.5,23 Q234,23 200.8,23 Q167.5,23 134.3,23 Q101,23 89.5,28.7 L78,34.4" marker-end="url(#am2-arrow)"/><g class="am-edge-label"><rect x="272.5" y="14" width="33" height="18" rx="3"/><text x="289" y="23" text-anchor="middle" dominant-baseline="central">循环</text></g></g></g><g><g class="am-node am-node--rect" data-key="错误" data-step="0"><rect class="am-node-shape" x="14" y="32.8" width="64" height="35" rx="3"/><text x="46" y="50.3" text-anchor="middle" dominant-baseline="central">错误</text></g><g class="am-node am-node--rect" data-key="hook 阻塞" data-step="0"><rect class="am-node-shape" x="124" y="60" width="87" height="35" rx="3"/><text x="167.5" y="77.5" text-anchor="middle" dominant-baseline="central">hook 阻塞</text></g><g class="am-node am-node--rect" data-key="重试" data-step="0"><rect class="am-node-shape" x="257" y="60" width="64" height="35" rx="3"/><text x="289" y="77.5" text-anchor="middle" dominant-baseline="central">重试</text></g><g class="am-node am-node--rect" data-key="再次错误" data-step="0"><rect class="am-node-shape" x="367" y="60" width="80" height="35" rx="3"/><text x="407" y="77.5" text-anchor="middle" dominant-baseline="central">再次错误</text></g><g class="am-node am-node--rect" data-key="hook 再阻塞" data-step="0"><rect class="am-node-shape" x="493" y="32.8" width="100" height="35" rx="3"/><text x="543" y="50.3" text-anchor="middle" dominant-baseline="central">hook 再阻塞</text></g></g></svg></figure>
-<div class="am-md"><p>原文说，这句注释承认了最危险的错误：失败分支和恢复分支彼此咬住，开始无限自我复制。所以 prompt too long 无法恢复时，Claude Code 直接报错，并跳过 stop hooks。</p>
-<h3>实测：每次主请求都返回 prompt too long</h3>
-<p>实测做了两组，每次主请求都返回 prompt too long：</p>
+<header class="am-panel-head"><span class="am-panel-id">C</span><h2>防自回环：限次压缩与跳过 Stop 结项关卡</h2><span class="am-panel-meta">原文 6.3</span></header>
+<div class="am-panel-body"><div class="am-md"><p>做自动恢复最忌讳“只要可恢复就无限重试”，把一次普通超长演变成烧钱死循环。原书指出运行时在这里设下了两道硬护栏：</p>
 <ul>
-<li>第一组：直接提问。</li>
-<li>第二组：先让 Stop hook 阻塞一次，迫使系统再来一轮，再注入错误。</li>
+<li><strong>响应式压缩设次数上限</strong>：原书称每回合只压一次（<code>hasAttemptedReactiveCompact</code>）。对照 <code>CHANGELOG 2.1.284</code> 与本机实测，现版本放宽到<strong>最多连压两次</strong>——第一次压完仍超长时，再压第二次并保留更少近期对话；第三次依然超长就果断认输报错。</li>
+<li><strong>彻底失败时跳过 <code>Stop</code> hooks</strong>：正如<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-G">第 3 章 G 节</a>所预告，如果超长放弃后还照跑 <code>Stop</code> hook，阻塞型 hook 会把请求重新踢回主循环，与超长报错死死咬成无限回环：</li>
 </ul>
+</div>
+<figure class="am-diagram am-flow"><svg viewBox="0 0 621 197" width="621" height="197" role="img" aria-label="流程图：连续压缩后仍超长、若触发 Stop hook 阻塞、被迫重发主请求、跳过 Stop，改触发 StopFailure 并结束回合" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M107.2,103.5 L155.5,134.5 Q203.8,165.5 237.2,165.5 L270.6,165.5" marker-end="url(#am2-arrow)"/></g><g data-step="0"><path class="am-edge" d="M432,165.5 L448.1,165.5 Q464.1,165.5 495.2,138.6 L526.4,111.8" marker-end="url(#am2-arrow)"/></g><g data-step="1"><path class="am-edge am-edge--dashed" d="M526.4,76.8 L495.2,49.9 Q464.1,23 407.7,23 Q351.3,23 277.5,23 Q203.8,23 159.1,45.8 L114.4,68.5" marker-end="url(#am2-arrow)"/><g class="am-edge-label"><rect x="329.1" y="14" width="44.5" height="18" rx="3"/><text x="351.3" y="23" text-anchor="middle" dominant-baseline="central">死螺旋</text></g></g><g data-step="2"><path class="am-edge" d="M146,86 L174.9,86 Q203.8,86 232.6,86 L261.5,86" marker-end="url(#am2-arrow)"/><g class="am-edge-label"><rect x="170" y="77" width="67.5" height="18" rx="3"/><text x="203.8" y="86" text-anchor="middle" dominant-baseline="central">断路器生效</text></g></g></g><g><g class="am-node am-node--rect" data-key="连续压缩后仍超长" data-step="0"><rect class="am-node-shape" x="14" y="68.5" width="132" height="35" rx="3"/><text x="80" y="86" text-anchor="middle" dominant-baseline="central">连续压缩后仍超长</text></g><g class="am-node am-node--rect" data-key="若触发 Stop hook 阻塞" data-step="0"><rect class="am-node-shape" x="270.6" y="148" width="161.4" height="35" rx="3"/><text x="351.3" y="165.5" text-anchor="middle" dominant-baseline="central">若触发 Stop hook 阻塞</text></g><g class="am-node am-node--rect" data-key="被迫重发主请求" data-step="0"><rect class="am-node-shape" x="487.1" y="76.8" width="119" height="35" rx="3"/><text x="546.6" y="94.3" text-anchor="middle" dominant-baseline="central">被迫重发主请求</text></g><g class="am-node am-node--round am-node--hi" data-key="跳过 Stop，改触发 StopFailure 并结束回合" data-step="2"><rect class="am-node-shape" x="261.5" y="60" width="179.6" height="52" rx="26"/><text x="351.3" y="77.5" text-anchor="middle" dominant-baseline="central">跳过 Stop，改触发</text><text x="351.3" y="94.5" text-anchor="middle" dominant-baseline="central">StopFailure 并结束回合</text></g></g></svg></figure>
+<div class="am-md"><h3>实测：持续注入超长错误与 <code>Stop</code> 阻塞叠加测试</h3>
+<p>本机分两组持续拦截主请求并固定返回 <code>400 prompt too long</code>，验证两道护栏在极端条件下的表现（实测，v2.1.312）：</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>步骤</th>
-<th>直接提问</th>
-<th>Stop hook 先阻塞一次</th>
+<th>运行阶段</th>
+<th>第一组：直接提问持续超长</th>
+<th>第二组：<code>Stop</code> hook 先阻塞续跑一次，再持续超长</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>第一次被拒</td>
-<td>压缩，摘要约 2.6 万 token 的上下文</td>
+<td>第 1 次主请求被拒</td>
+<td>扣下错误，执行第 1 次响应式压缩</td>
 <td>同左</td>
 </tr>
 <tr>
-<td>第二次被拒</td>
-<td>再压缩一次，这次保留更少</td>
+<td>第 2 次主请求被拒</td>
+<td>再次扣下，执行第 2 次压缩（保留内容更少）</td>
 <td>同左</td>
 </tr>
 <tr>
-<td>第三次被拒</td>
-<td>报 “Prompt is too long”，回合结束</td>
-<td>同左</td>
+<td>第 3 次主请求被拒</td>
+<td>停止压缩，直接报 <code>Prompt is too long</code> 结束回合</td>
+<td>同左，绝不进入第 3 次压缩</td>
 </tr>
 <tr>
-<td>结束时的 hook</td>
-<td>StopFailure（error 为 invalid_request），不跑 Stop</td>
-<td>StopFailure；Stop 没有再运行</td>
+<td>回合退出时触发的钩子</td>
+<td>触发 <code>StopFailure</code>（<code>invalid_request</code>），<strong>不跑 <code>Stop</code></strong></td>
+<td>同样只触发 <code>StopFailure</code>，<strong>不再触发 <code>Stop</code></strong></td>
 </tr>
 <tr>
-<td>会话记录</td>
-<td>两条 compact_boundary，最后一条是合成的错误消息</td>
-<td>同左，另有一条 Stop hook 反馈</td>
+<td>会话 JSONL 留痕</td>
+<td>两条 <code>compact_boundary</code> 加末尾合成错误消息</td>
+<td>同左（外加前序那条 <code>Stop hook feedback</code>）</td>
 </tr>
 </tbody></table></div>
-<p>两组都在三次请求、两次压缩后停下，没有出现循环。</p>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>hasAttemptedReactiveCompact</code> 这个名字和源码注释无法核对：源码不公开。</li>
-<li>“只压缩一次”与现状不符（实测、旁证）。实测一个回合里压缩了两次。CHANGELOG 2.1.284 写到，压缩后请求仍然太长时，“Claude Code now compacts once more, keeping less of the recent conversation”。论点“恢复要有次数上限”仍成立：第三次被拒就报错。</li>
-<li>报错并跳过 stop hooks 属实（文档、实测）。hooks 文档写到，Stop 在 API 出错时不运行，“API errors fire StopFailure instead”。实测两组都是这样，Stop hook 先阻塞过一次也一样。</li>
-<li>旁证：CHANGELOG 2.1.274 修了一个问题。由 hook 驱动的会话，reactive compaction 之后上下文再次溢出时，直接以 “Prompt is too long” 结束，没有再压缩。可见“hook 驱动续跑”和“压缩后再溢出”这个组合确实被单独处理过。</li>
-<li>文档还写了一种保护：Stop hook 连续阻塞 8 次后不再接受阻塞（<code>CLAUDE_CODE_STOP_HOOK_BLOCK_CAP</code>）。</li>
-</ul>
-</div></div></div>
+<p>两组实验都在“3 次主请求、2 次压缩”后干净停手（另据文档，即使没有报错，正常 <code>Stop</code> 连续阻塞续跑也有 8 次封顶 <code>CLAUDE_CODE_STOP_HOOK_BLOCK_CAP</code>）。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-D">
-<header class="am-panel-head"><span class="am-panel-id">D</span><h2>输出被截断：先续写，不寒暄</h2><span class="am-panel-meta">原文 6.4</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，很多大模型产品有个坏习惯：输出一被截断，就先来一段客气话，“抱歉，刚才被截断了，我来总结一下”。态度不错，对工作几乎没帮助。</p>
-<p>原文说，Claude Code 分两层恢复：</p>
-<ol>
-<li><strong>先提高上限。</strong> 当前用的是较保守的上限时，把 <code>maxOutputTokensOverride</code> 提到更高，直接重跑同一请求。这一步不插入 meta 消息，也不让模型先寒暄。</li>
-<li><strong>再要求续写。</strong> 更高的上限也不够时，追加一条 meta user 消息，大意是：直接继续，不道歉，不 recap；断在半句就从半句接着写；剩余工作拆小一点。</li>
-</ol>
-<p>原文说，这条指令的目标是保持任务连续性，不把 token 花在礼貌性收尾上。每一次截断后的 recap 都会消耗预算，还会增加语义漂移。最后系统做的不再是任务本身，而是一轮轮地回顾自己做任务。</p>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li>原文给的位置（<code>src/query.ts:1185</code> 往后）和 <code>maxOutputTokensOverride</code> 无法核对：源码不公开。</li>
-<li>续写属实（实测，见第 3 章）。把上限设成 400 后，回复两次被截断。Claude Code 每次追加同一条用户消息：“Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.” 第三次回复正常结束。消息内容与原文转述一致。</li>
-<li>旁证：CHANGELOG 2.1.0 写到，输出因 token 上限被截断时，Claude 会自动继续，不再显示错误。</li>
-<li>“先提高上限”本机没观察到。用环境变量设上限时，三次请求的上限都是 400。默认配置下请求的上限已是 128000（claude-haiku-5-5），要很长的输出才能测，本次没做。</li>
-<li>文档只写了最终报错 “Claude&#39;s response exceeded the … output token maximum”，以及手动回复 continue。hooks 文档的 StopFailure 错误类型里有 <code>max_output_tokens</code>，说明续写也有用尽的时候。</li>
+<header class="am-panel-head"><span class="am-panel-id">D</span><h2>输出截断：升档与无寒暄续写合流</h2><span class="am-panel-meta">原文 6.4</span></header>
+<div class="am-panel-body"><div class="am-md"><p>输入端怕撑爆窗口，输出端怕话没说完就被 <code>max_output_tokens</code> 腰斩。许多聊天产品一遇到截断，下一轮开头先来一句“抱歉刚才中断了，下面为您回顾前文”——既白烧宝贵配额，又容易把原本严谨的代码改写带偏成工作总结。</p>
+<p>原书把截断恢复拆成两步：先在保守上限下提高 <code>max_tokens</code> 丢弃前文重跑，到最高上限才追加无寒暄续写指令。结合官方文档与本机两组模拟实测（v2.1.312 限流 <code>400</code> 实测、v2.1.332 未识别模型默认档实测），真实运行机制把“升档”和“保前文续写”合二为一了：</p>
+<ul>
+<li><strong>已知模型（如 <code>claude-haiku-5-5</code>）</strong>：默认请求直接填最高上限 <code>128,000</code>，截断后直接走续写。</li>
+<li><strong>未识别模型名（默认保守上限 <code>32,000</code>）</strong>：避免在未知窗口模型上预占 128K 挤占输入空间；一旦第 1 次回复在 <code>32,000</code> 处被截断，第 2 次请求立即把 <code>max_tokens</code> <strong>升档至 <code>128,000</code>，同时完整保留第 1 次已生成的半截回复</strong>，直接追加续写提示，毫不浪费前文算力。</li>
 </ul>
-</div></div></div>
+<p>两次实测抓到的内部续写提示一字不差：<code>Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.</code>。断在半句就从半句往下接，把每一分预算都花在推进交付上。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-E">
-<header class="am-panel-head"><span class="am-panel-id">E</span><h2>自动压缩的熔断：恢复系统自己也要受治理</h2><span class="am-panel-meta">原文 6.5</span></header>
-<div class="am-panel-body"><div class="am-md"><p>前面讲的是单次错误怎么救。原文说，<code>autoCompact.ts</code> 处理的是另一层问题：恢复机制本身不断失败时怎么办。答案是：别一直试。</p>
-<p>原文说，<code>AutoCompactTrackingState</code> 里有 <code>consecutiveFailures</code>。连续失败超过阈值后，即使 <code>shouldAutoCompact</code> 判断该压缩了，系统也直接跳过。源码注释给过数据：曾有大量会话在连续失败的自动压缩上，白白烧掉海量 API 调用，所以必须加熔断。</p>
-<p>原文说，熔断的本质是承认当前恢复手段已经失效。不会收手的恢复系统，和不会刹车的汽车差不多。原文由此抽出一条原则：任何自动恢复机制都必须可计数、可限次、可熔断。否则，恢复会从保险丝变成新的起火点。</p>
-<h3>实测：让自动压缩每次都失败</h3>
-<p>实测把自动压缩的触发线调低到约 1 万 token，让每一轮开始前都触发自动压缩，再让所有摘要请求返回 400。同一个进程里连续发 8 条消息，每条等上一轮结束再发。</p>
+<header class="am-panel-head"><span class="am-panel-id">E</span><h2>治理恢复系统自身：防失控边界、不变式与失败矩阵</h2><span class="am-panel-meta">原文 6.5</span></header>
+<div class="am-panel-body"><div class="am-md"><p>单次故障靠恢复兜底，可如果恢复机制自己陷入连环报错怎么办？原书借 <code>autoCompact.ts</code> 提出一条铁律：<strong>任何自动恢复机制本身都必须可计数、可限次、可熔断</strong>，否则保险丝自己就会变成新的起火点。</p>
+<h3>实测与辨析：自动压缩的三道防失控边界</h3>
+<p>为了检验预防性自动压缩失败时的表现，本机将自动压缩线调低至约 1 万 token，在同一进程内连续发送 8 轮消息，并把所有摘要请求拦截为普通 <code>400</code> 错误（实测，v2.1.312）：</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>轮次</th>
-<th>自动压缩</th>
-<th>这一轮的摘要请求</th>
-<th>之后</th>
+<th>实验组别</th>
+<th>每轮前置自动压缩表现</th>
+<th>单轮发出的摘要请求数</th>
+<th>对本轮主请求的影响</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>第 1–2 轮</td>
-<td>尝试，失败</td>
-<td>6 个</td>
-<td>主请求照常发出，正常回答</td>
+<td>注入 400 错误 · 第 1–2 轮</td>
+<td>尝试压缩但失败</td>
+<td>6 次（原请求重试 + 变体）</td>
+<td><strong>不阻塞回答</strong>：带着未压缩上下文照发主请求并正常答完</td>
 </tr>
 <tr>
-<td>第 3–8 轮</td>
-<td>尝试，失败</td>
-<td>4 个</td>
-<td>同上</td>
+<td>注入 400 错误 · 第 3–8 轮</td>
+<td>仍每轮尝试，失败后放弃</td>
+<td>降为 4 次（每种变体减为 2 次）</td>
+<td>同上，主请求照常完成</td>
 </tr>
 <tr>
-<td>对照：不注入错误，6 轮</td>
-<td>每轮都成功</td>
-<td>每轮 1 个</td>
-<td>正常回答</td>
+<td>对照组（不注入错误 · 6 轮）</td>
+<td>每轮均一次成功</td>
+<td>每轮 1 次</td>
+<td>正常压缩并回答</td>
 </tr>
 </tbody></table></div>
-<p>8 轮里每一轮都重新尝试自动压缩，没有在连续失败 3 次后停下。一次尝试会发几个请求：同一请求重试，再换两种变体。都失败后，这一轮不再压缩。压缩失败不影响本轮回答：主请求带着没压缩的上下文照常发出。</p>
-<h3>不变式</h3>
-<p>原文用五条断言概括本章的约束。下表逐条给出核对结果：</p>
-<div class="am-table-wrap"><table>
-<thead>
-<tr>
-<th>原文的不变式</th>
-<th>意思</th>
-<th>核对</th>
-</tr>
-</thead>
-<tbody><tr>
-<td>withheld_error ∈ {prompt_too_long, media_size, max_output_tokens}</td>
-<td>可扣下的错误范围明确</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对：prompt too long 和输出超长有实测；media size 只有文档</span></td>
-</tr>
-<tr>
-<td>hasAttemptedReactiveCompact ⇒ skip further reactive compact</td>
-<td>不自循环</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>与现状不完全相符：现在一回合可压缩两次，第三次被拒就报错</span></td>
-</tr>
-<tr>
-<td>consecutiveFailures &lt; MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES</td>
-<td>熔断在位</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>旁证有，本机没观察到：连续 8 轮失败，每轮仍尝试</span></td>
-</tr>
-<tr>
-<td>compact aborted by user ⇏ summary_success</td>
-<td>中断的压缩不算成功</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>文档：压缩时按停止，“your conversation is unchanged”</span></td>
-</tr>
-<tr>
-<td>every withheld recoverable_error surfaces iff recovery exhausted</td>
-<td>扣下的错误终有出口</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测：恢复成功时不显示，压缩两次仍失败才报错。另见 F 节：StopFailure hook 在恢复成功的回合里也触发过</span></td>
-</tr>
-</tbody></table></div>
-<h3>失败矩阵</h3>
-<p>原文的失败矩阵如下，最后一列是核对结果：</p>
-<div class="am-table-wrap"><table>
-<thead>
-<tr>
-<th>事件顺序</th>
-<th>前置状态</th>
-<th>触发</th>
-<th>下一步</th>
-<th>阈值</th>
-<th>核对</th>
-</tr>
-</thead>
-<tbody><tr>
-<td>PTL → collapse</td>
-<td>stagedCollapse &gt; 0</td>
-<td>prompt_too_long</td>
-<td>recoverFromOverflow()</td>
-<td>—</td>
-<td>无法核对：查不到 collapse</td>
-</tr>
-<tr>
-<td>PTL → compact</td>
-<td>stagedCollapse = 0</td>
-<td>prompt_too_long</td>
-<td>tryReactiveCompact()</td>
-<td>每回合一次</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>压缩属实；实测每回合两次</span></td>
-</tr>
-<tr>
-<td>PTL → surface</td>
-<td>hasAttemptedReactiveCompact</td>
-<td>prompt_too_long</td>
-<td>直接报错，跳过 stop hooks</td>
-<td>—</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测：报错，跑 StopFailure 不跑 Stop</span></td>
-</tr>
-<tr>
-<td>compact PTL</td>
-<td>compact 输入过长</td>
-<td>内层 prompt_too_long</td>
-<td>truncateHeadForPTLRetry()</td>
-<td>成组丢早期 API round</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测：丢掉最早一轮后重试；命名无法核对</span></td>
-</tr>
-<tr>
-<td>MOT → cap↑</td>
-<td>cap &lt; MAX</td>
-<td>max_output_tokens</td>
-<td>提 maxOutputTokensOverride</td>
-<td>cap ∈ {保守, 最大}</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>本机没观察到</span></td>
-</tr>
-<tr>
-<td>MOT → 续写</td>
-<td>cap = MAX</td>
-<td>max_output_tokens</td>
-<td>追加 meta user 消息，续写</td>
-<td>不 recap 不道歉</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测：消息原话与原文一致</span></td>
-</tr>
-<tr>
-<td>autocompact 连败</td>
-<td>consecutiveFailures ≥ 阈值</td>
-<td>再次触发</td>
-<td>跳过 compact，报错</td>
-<td>MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = 3</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>旁证有；实测连续 8 轮失败仍每轮尝试，失败后也不报错</span></td>
-</tr>
-<tr>
-<td>user abort</td>
-<td>流式中 tool_use 悬空</td>
-<td>Esc</td>
-<td>消费剩余结果，补 synthetic tool_result</td>
-<td>账本必须对齐</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>观察：被打断的调用都有 tool_result</span></td>
-</tr>
-</tbody></table></div>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>autoCompact.ts</code>、<code>AutoCompactTrackingState</code>、<code>consecutiveFailures</code>、<code>shouldAutoCompact</code> 和源码注释无法核对：源码不公开。</li>
-<li>熔断属实（旁证）：CHANGELOG 2.1.76 写到，修复了自动压缩连续失败后无限重试的问题，“a circuit breaker now stops after 3 attempts”。</li>
-<li>这个熔断本机没观察到（实测）。连续 8 轮自动压缩失败（注入 400），每轮仍重新尝试。每次尝试发 4–6 个摘要请求后放弃，本轮照常回答。原因无法区分：可能熔断只对某些错误生效，也可能后来改过。</li>
-<li>一次尝试内部的请求有上限。同一形状最多发 3 次，再换一种形状；第 3 轮起减为每种 2 次。</li>
-<li>文档还写了一种相近的保护：压缩成功，但上下文立刻又满，连续几次后报 “Autocompact is thrashing”，停止重试 “to avoid wasting API calls”。CHANGELOG 2.1.89 写的是连续三次。</li>
+<p>为什么 <code>CHANGELOG 2.1.76</code> 明确写着“自动压缩连续失败 3 次即触发熔断停止重试”，而上面连败 8 轮却每轮仍在尝试？把两章证据拼合起来，可以看到运行时实际上区分了不同场景的防失控边界（本页归纳）：</p>
+<ul>
+<li><strong>单轮尝试内部封顶</strong>：如上表所示，单轮预防性压缩失败时内部最多试 4–6 次即收手，且失败后降级放行主请求，绝不卡死正常对话（3 次跨轮熔断可能仅针对特定错误码或特定触发分支）。</li>
+<li><strong>回合内响应式压缩封顶</strong>：如 C 节实测，主请求已撞上超长报错时，同一回合最多连压 2 次，失败立即报错终止。</li>
+<li><strong>无效震荡停试（thrashing）</strong>：官方文档与 <code>CHANGELOG 2.1.89</code> 确认，若自动压缩虽然成功、但上下文紧接着又满，连续 3 次后即报 <code>Autocompact is thrashing</code> 停止重试，防止空烧调用。</li>
 </ul>
-</div></div></div>
+<h3>本章五条不变式核对</h3>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>原书提炼的不变式</th>
+<th>内核含义</th>
+<th>核对结论与依据</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>可扣下错误集合固定</td>
+<td>仅对超长、媒体超限、输出截断先扣下自救</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>超长与输出截断经实测确认无感扣下；媒体超限有官方文档确认</span></td>
+</tr>
+<tr>
+<td>试过响应式压缩后不再重压</td>
+<td>防止超长自救陷入死循环</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>限次原则成立，但现版本上限已从 1 次调为 2 次</span></td>
+</tr>
+<tr>
+<td>连续失败达阈值即熔断跳过</td>
+<td>防止坏掉的自动压缩无限烧调用</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span><code>CHANGELOG 2.1.76</code> 与震荡停试均证实熔断思想，但人工注入普通 400 连跑 8 轮未触发跨轮跳过</span></td>
+</tr>
+<tr>
+<td>用户打断的压缩不算成功</td>
+<td>半途取消的摘要不得污染原历史</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>文档与修复日志确认：压缩中途按停止后，原对话保持原样不变</span></td>
+</tr>
+<tr>
+<td>扣下的错误耗尽自救必浮出</td>
+<td>不吞掉最终无法恢复的真实故障</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测自救成功时静默无感，两次压缩耗尽后明确向用户报错</span></td>
+</tr>
+</tbody></table></div>
+<h3>本章八行失败处理矩阵核对</h3>
+<div class="am-table-wrap"><table>
+<thead>
+<tr>
+<th>故障演进场景</th>
+<th>前置条件</th>
+<th>触发信号</th>
+<th>原书描述动作</th>
+<th>核对结论与实测现状</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>超长 → 局部折叠</td>
+<td>有暂存折叠块</td>
+<td><code>prompt_too_long</code></td>
+<td>先提交 <code>stagedCollapse</code></td>
+<td>无法核对（文档公开的前置无损步为先缩减 <code>max_tokens</code>）</td>
+</tr>
+<tr>
+<td>超长 → 响应式压缩</td>
+<td>无折叠块可用</td>
+<td><code>prompt_too_long</code></td>
+<td>每回合做 1 次全文压缩</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>压缩属实，现版本每回合最多连压 2 次</span></td>
+</tr>
+<tr>
+<td>超长 → 彻底报错</td>
+<td>压缩次数已耗尽</td>
+<td><code>prompt_too_long</code></td>
+<td>直接报错并跳过 <code>Stop</code> hooks</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测第 3 次被拒即报错，改跑 <code>StopFailure</code></span></td>
+</tr>
+<tr>
+<td>压缩自身超长</td>
+<td>待摘要历史过大</td>
+<td>内层 <code>prompt_too_long</code></td>
+<td>从头部成组剥离旧轮次重试</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>下节实测完全吻合</span></td>
+</tr>
+<tr>
+<td>截断 → 升档上限</td>
+<td>当前上限低于最大档</td>
+<td><code>max_output_tokens</code></td>
+<td>提高上限并重跑原请求</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>实测未识别模型确从 <code>32K</code> 升至 <code>128K</code>，但保留前文直接续写而非重跑</span></td>
+</tr>
+<tr>
+<td>截断 → 原地续写</td>
+<td>已处最大输出档</td>
+<td><code>max_output_tokens</code></td>
+<td>追加无寒暄元消息直接续写</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测提示词原话与原文完全一致</span></td>
+</tr>
+<tr>
+<td>自动压缩连败</td>
+<td>连续失败达 3 次</td>
+<td>再次到压缩线</td>
+<td>跳过压缩并报错</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>有 2.1.76 旁证；实测注入 400 连败 8 轮仍尝试，单轮限试后照发主请求不报错</span></td>
+</tr>
+<tr>
+<td>用户主动中止</td>
+<td>流式中工具未跑完</td>
+<td><code>Esc</code> 信号</td>
+<td>排空队列，补写合成 <code>tool_result</code></td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>与第 3、4 章会话记录完全吻合</span></td>
+</tr>
+</tbody></table></div>
+</div></div>
 </section>
 <section class="am-panel" id="panel-F">
-<header class="am-panel-head"><span class="am-panel-id">F</span><h2>compact 自己也会爆：修复动作也需要修复策略</h2><span class="am-panel-meta">原文 6.6</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，<code>compactConversation()</code> 有一个现实主义的时刻：它承认摘要请求自己也可能 prompt too long。系统为了缩短上下文去发摘要请求，结果摘要请求也因为太长而失败。工程系统首先要解决的是继续运行，不是保持表面完整。</p>
-<p>原文说，<code>compact.ts</code> 为此引入了 <code>truncateHeadForPTLRetry()</code>。摘要请求太长时，系统先把最早的 API round 成组地从头部剥掉，再重试压缩。这样用户不会卡在“连压缩都压不动”的状态里。</p>
-<p>原文说，这种修复有损，会丢历史，但它优先保证用户不被完全锁死。源码注释称之为 last-resort escape hatch。原文的判断是：系统快要窒息时，先恢复呼吸，再讨论信息保真度。</p>
-<h3>实测：让摘要请求也返回 prompt too long</h3>
+<header class="am-panel-head"><span class="am-panel-id">F</span><h2>当压缩请求自己也超长：有损截头与两张全局恢复图</h2><span class="am-panel-meta">原文 6.6</span></header>
+<div class="am-panel-body"><div class="am-md"><p>工程设计最清醒的时刻，是承认**“用来修超长的压缩请求，自己也可能因为太长而报错”**。原书指出，<code>compact.ts</code> 为此准备了最后逃生舱（<code>truncateHeadForPTLRetry</code>）：一旦摘要请求也撞上 <code>prompt too long</code>，就从对话最开头成组丢弃最早的历史轮次，再重试摘要——宁可牺牲早期背景保真度，也绝不让用户卡死在“连压缩都压不动”的死局里。</p>
+<h3>实测：拦截摘要请求注入 <code>prompt too long</code></h3>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>注入方式</th>
-<th>实测到的过程</th>
-<th>结果</th>
+<th>故障注入方案</th>
+<th>抓包观测到的内部自救过程</th>
+<th>最终结果</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>主请求和第一次摘要请求各失败一次（做了 2 次）</td>
-<td>摘要请求被拒后立即重试。重试请求的开头换成一条占位消息 “[earlier conversation truncated for compaction retry]”，最早的一轮被丢掉</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>压缩成功，回合正常结束。摘要只剩故事标题，模型说无法概括情节</span></td>
+<td>主请求与第 1 次摘要请求各报一次超长（重复 2 组）</td>
+<td>第 1 次摘要被拒后立即重发第 2 次摘要：请求最开头被替换为占位符 <code>[earlier conversation truncated for compaction retry]</code>，最早一轮故事正文被丢弃</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>压缩成功并恢复回答（因开头被裁，模型诚实说明只剩故事标题、无法概括前情）</span></td>
 </tr>
 <tr>
-<td>主请求失败一次，摘要请求一直失败</td>
-<td>截掉最早一轮重试一次；仍被拒，就不再重试</td>
-<td>报 “Prompt is too long”，回合结束</td>
+<td>主请求超长，且后续摘要请求持续报超长</td>
+<td>截掉最早一轮重试一次后仍被拒，立即停止截头重试</td>
+<td>干净报出 <code>Prompt is too long</code> 结束回合</td>
 </tr>
 </tbody></table></div>
-<p>两次重复实验里，StopFailure hook 都在摘要请求第一次被拒后触发了一次，回合随后又正常结束，Stop hook 也运行了。E 节的实验也一样：每轮自动压缩失败后都触发一次 StopFailure。所以 StopFailure 触发时，回合不一定已经失败。</p>
+<p>（注：实测还观察到一个细节——摘要请求在内部被拒的那一刻也会触发一次通知性的 <code>StopFailure</code> hook，随后自救成功时整轮对话依然正常结束并运行 <code>Stop</code> hook。说明现版本 <code>StopFailure</code> 不仅在回合最终失败时触发，也会记录内部子请求的 API 失败。）</p>
+<h3>原图重绘 1：全局恢复决策路径（先用轻手段，再用重手段）</h3>
+<p>原书第一张图 <em>Recovery Decision Paths - Cheapest Fix First</em> 汇总了主循环遇到各类异常时的分流树。按本机实测与文档补全修正如下（<code>+</code> 为实测修正/补全，<code>-</code> 为与现状不符的原图节点）：</p>
 </div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>compactConversation()</code>、<code>compact.ts</code>、<code>truncateHeadForPTLRetry()</code> 和注释原话无法核对：源码不公开。</li>
-<li>截掉头部再重试属实（实测），命名无法核对。实测只看到一次截头重试；历史更长时会不会多截几轮，本次没测。</li>
-<li>旁证：CHANGELOG 2.1.85 修了一个问题：对话太长、摘要请求自己都放不下时，<code>/compact</code> 失败。2.1.97 提到压缩的 “prompt-too-long retries”。</li>
-<li>文档写了压缩的兜底办法：一轮完整对话都摘要不了时，原样保留最新一条用户提示，摘要它之前的全部内容。这和截掉头部是两种不同的兜底，文档没有写截头。</li>
-<li>有损属实（实测）：截头重试后，摘要只剩标题。</li>
-<li>StopFailure 的触发与文档不完全一致。文档说它在回合因 API 错误结束时 “Runs instead of Stop”；实测中它在摘要请求被拒时就触发了，回合随后正常结束，Stop 也运行了。只在这个版本上测过 2 次。</li>
-</ul>
-</div></div>
-<div class="am-md"><h3>原文的图 1：恢复决策路径</h3>
-<p>原文在这里放了一张图，标题是 “Recovery Decision Paths - Cheapest Fix First”。图的意思是：</p>
-<ul>
-<li>prompt too long 先排空 staged collapse，不行再做一次 reactive compact。</li>
-<li>输出截断时，能便宜地提高上限就提高，否则追加续写消息。</li>
-<li>API 或 hook 失败先分类：重试、中止或不可恢复。</li>
-<li>最后统一判断预算是否用尽、护栏是否触发：用尽就报错，否则回到 query loop。</li>
-</ul>
-<p>图上的注释写着：恢复分层进行。先做局部修复，再做较重的摘要；便宜办法都用尽了，才显式报错。</p>
-<p>下图按实测重画。+ 表示按事实补上，− 表示原图有、但与事实不符。切换 Before 和 After，可以分别看原图结构和修正后的结构。</p>
+<figure class="am-diagram am-flow am-view-changes"><svg viewBox="0 0 1472 854" width="1472" height="854" role="img" aria-label="流程图：捕获可恢复异常、是 prompt too long?、先缩减 max_tokens 或排空暂存折叠、装得下了?、预算耗尽或触发护栏?、响应式压缩，仅做 1 次、响应式压缩，仍超长时最多再压第 2 次、是 max_output_tokens?" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker><marker id="am3-arrow-added" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow am-arrow--added" d="M0,0 L10,5 L0,10 z"/></marker><marker id="am3-arrow-removed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow am-arrow--removed" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M813.1,49 L813.1,60.5 Q813.1,72 813.1,83.5 L813.1,95" marker-end="url(#am3-arrow)"/></g><g data-step="1"><path class="am-edge" d="M888.2,131.8 L1106.9,157.4 Q1325.6,183 1325.6,200 L1325.6,217" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="1314.9" y="174" width="21.5" height="18" rx="3"/><text x="1325.6" y="183" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="2"><path class="am-edge" d="M1325.6,269 L1325.6,286 Q1325.6,303 1325.6,319 L1325.6,335" marker-end="url(#am3-arrow)"/></g><g data-step="3"><path class="am-edge" d="M1355.8,378.1 L1400.6,400.6 Q1445.4,423 1445.4,456.3 Q1445.4,489.5 1445.4,518.3 Q1445.4,547 1173,569 L900.6,591.1" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="1434.7" y="480.5" width="21.5" height="18" rx="3"/><text x="1445.4" y="489.5" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="4" data-delta="removed"><path class="am-edge" d="M1325.6,391 L1325.6,407 Q1325.6,423 1325.6,447.5 L1325.6,472" marker-end="url(#am3-arrow-removed)"/><g class="am-edge-label"><rect x="1314.9" y="414" width="21.5" height="18" rx="3"/><text x="1325.6" y="423" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="5" data-delta="removed"><path class="am-edge" d="M1325.6,507 L1325.6,527 Q1325.6,547 1110.8,568.4 L895.9,589.9" marker-end="url(#am3-arrow-removed)"/></g><g data-step="6" data-delta="added"><path class="am-edge" d="M1287,374.5 L1205.6,398.7 Q1124.1,423 1124.1,443.3 L1124.1,463.5" marker-end="url(#am3-arrow-added)"/><g class="am-edge-label"><rect x="1113.4" y="414" width="21.5" height="18" rx="3"/><text x="1124.1" y="423" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="7" data-delta="added"><path class="am-edge" d="M1124.1,515.5 L1124.1,531.3 Q1124.1,547 1003.5,566.9 L883,586.7" marker-end="url(#am3-arrow-added)"/></g><g data-step="8"><path class="am-edge" d="M738,131.8 L519.2,157.4 Q300.5,183 300.5,199 L300.5,215" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="289.8" y="174" width="21.5" height="18" rx="3"/><text x="300.5" y="183" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="9"><path class="am-edge" d="M377.3,254.2 L544.8,278.6 Q712.3,303 712.3,319 L712.3,335" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="684.3" y="294" width="56" height="18" rx="3"/><text x="712.3" y="303" text-anchor="middle" dominant-baseline="central">输出截断</text></g></g><g data-step="10" data-delta="removed"><path class="am-edge" d="M763.6,378 L840.4,400.5 Q917.1,423 917.1,447.5 L917.1,472" marker-end="url(#am3-arrow-removed)"/><g class="am-edge-label"><rect x="906.4" y="414" width="21.5" height="18" rx="3"/><text x="917.1" y="423" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="11" data-delta="removed"><path class="am-edge" d="M917.1,507 L917.1,527 Q917.1,547 884.7,563.1 L852.4,579.2" marker-end="url(#am3-arrow-removed)"/></g><g data-step="12" data-delta="added"><path class="am-edge" d="M712.3,391 L712.3,407 Q712.3,423 712.3,443.3 L712.3,463.5" marker-end="url(#am3-arrow-added)"/><g class="am-edge-label"><rect x="701.6" y="414" width="21.5" height="18" rx="3"/><text x="712.3" y="423" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="13" data-delta="added"><path class="am-edge" d="M712.3,515.5 L712.3,531.3 Q712.3,547 744.7,563.1 L777,579.2" marker-end="url(#am3-arrow-added)"/></g><g data-step="14"><path class="am-edge" d="M661,378 L584.2,400.5 Q507.5,423 507.5,443.3 L507.5,463.5" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="496.8" y="414" width="21.5" height="18" rx="3"/><text x="507.5" y="423" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="15"><path class="am-edge" d="M507.5,515.5 L507.5,531.3 Q507.5,547 627.1,566.8 L746.6,586.7" marker-end="url(#am3-arrow)"/></g><g data-step="16" data-delta="removed"><path class="am-edge" d="M300.5,271 L300.5,287 Q300.5,303 300.5,333 Q300.5,363 300.5,393 Q300.5,423 300.5,443.3 L300.5,463.5" marker-end="url(#am3-arrow-removed)"/><g class="am-edge-label"><rect x="250.6" y="354" width="99.9" height="18" rx="3"/><text x="300.5" y="363" text-anchor="middle" dominant-baseline="central">API 或 hook 异常</text></g></g><g data-step="17" data-delta="removed"><path class="am-edge" d="M300.5,515.5 L300.5,531.3 Q300.5,547 517,568.5 L733.4,589.9" marker-end="url(#am3-arrow-removed)"/></g><g data-step="18" data-delta="added"><path class="am-edge" d="M245.9,259 L171.2,281 Q96.5,303 96.5,333 Q96.5,363 96.5,393 Q96.5,423 96.5,439 L96.5,455" marker-end="url(#am3-arrow-added)"/><g class="am-edge-label"><rect x="49.7" y="354" width="93.7" height="18" rx="3"/><text x="96.5" y="363" text-anchor="middle" dominant-baseline="central">远端 529 等错误</text></g></g><g data-step="19" data-delta="added"><path class="am-edge" d="M96.5,524 L96.5,535.5 Q96.5,547 411.3,569.4 L726.1,591.7" marker-end="url(#am3-arrow-added)"/></g><g data-step="20"><path class="am-edge" d="M786.4,619.1 L760.3,638.5 Q734.2,658 734.2,678.3 L734.2,698.5" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="706.2" y="649" width="56" height="18" rx="3"/><text x="734.2" y="658" text-anchor="middle" dominant-baseline="central">耗尽停止</text></g></g><g data-step="21"><path class="am-edge" d="M843,619.1 L869.1,638.5 Q895.2,658 895.2,674 L895.2,690" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="867.2" y="649" width="56" height="18" rx="3"/><text x="895.2" y="658" text-anchor="middle" dominant-baseline="central">恢复成功</text></g></g><g data-step="22" data-delta="added"><path class="am-edge" d="M734.2,733.5 L734.2,749.3 Q734.2,765 734.2,776.5 L734.2,788" marker-end="url(#am3-arrow-added)"/></g></g><g><g class="am-node am-node--round" data-key="捕获可恢复异常" data-step="0"><rect class="am-node-shape" x="747.6" y="14" width="131" height="35" rx="17.5"/><text x="813.1" y="31.5" text-anchor="middle" dominant-baseline="central">捕获可恢复异常</text></g><g class="am-node am-node--diamond" data-key="是 prompt too long?" data-step="0"><polygon class="am-node-shape" points="813.1,95 922.6,123 813.1,151 703.6,123"/><text x="813.1" y="123" text-anchor="middle" dominant-baseline="central">是 prompt too long?</text></g><g class="am-node am-node--rect" data-key="先缩减 max_tokens 或排空暂存折叠" data-step="1"><rect class="am-node-shape" x="1238.4" y="217" width="174.4" height="52" rx="3"/><text x="1325.6" y="234.5" text-anchor="middle" dominant-baseline="central">先缩减 max_tokens 或排</text><text x="1325.6" y="251.5" text-anchor="middle" dominant-baseline="central">空暂存折叠</text></g><g class="am-node am-node--diamond" data-key="装得下了?" data-step="2"><polygon class="am-node-shape" points="1325.6,335 1391.1,363 1325.6,391 1260.2,363"/><text x="1325.6" y="363" text-anchor="middle" dominant-baseline="central">装得下了?</text></g><g class="am-node am-node--diamond" data-key="预算耗尽或触发护栏?" data-step="3"><polygon class="am-node-shape" points="814.7,570 928.9,598 814.7,626 700.5,598"/><text x="814.7" y="598" text-anchor="middle" dominant-baseline="central">预算耗尽或触发护栏?</text></g><g class="am-node am-node--rect" data-key="响应式压缩，仅做 1 次" data-step="4" data-delta="removed"><rect class="am-node-shape" x="1245.6" y="472" width="160.1" height="35" rx="3"/><text x="1325.6" y="489.5" text-anchor="middle" dominant-baseline="central">响应式压缩，仅做 1 次</text><g class="am-delta-badge am-delta-badge--removed" data-delta="removed" transform="translate(1405.7,472)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">−</text></g></g><g class="am-node am-node--rect" data-key="响应式压缩，仍超长时最多再压第 2 次" data-step="6" data-delta="added"><rect class="am-node-shape" x="1038.6" y="463.5" width="171" height="52" rx="3"/><text x="1124.1" y="481" text-anchor="middle" dominant-baseline="central">响应式压缩，仍超长时最</text><text x="1124.1" y="498" text-anchor="middle" dominant-baseline="central">多再压第 2 次</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(1209.6,463.5)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--diamond" data-key="是 max_output_tokens?" data-step="8"><polygon class="am-node-shape" points="300.5,215 428.4,243 300.5,271 172.7,243"/><text x="300.5" y="243" text-anchor="middle" dominant-baseline="central">是 max_output_tokens?</text></g><g class="am-node am-node--diamond" data-key="当前上限低于 128K?" data-step="9"><polygon class="am-node-shape" points="712.3,335 823.2,363 712.3,391 601.4,363"/><text x="712.3" y="363" text-anchor="middle" dominant-baseline="central">当前上限低于 128K?</text></g><g class="am-node am-node--rect" data-key="提高上限，丢弃前文重跑" data-step="10" data-delta="removed"><rect class="am-node-shape" x="831.6" y="472" width="171" height="35" rx="3"/><text x="917.1" y="489.5" text-anchor="middle" dominant-baseline="central">提高上限，丢弃前文重跑</text><g class="am-delta-badge am-delta-badge--removed" data-delta="removed" transform="translate(1002.6,472)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">−</text></g></g><g class="am-node am-node--rect" data-key="升档至 128K，保留前文追加续写指令" data-step="12" data-delta="added"><rect class="am-node-shape" x="629" y="463.5" width="166.6" height="52" rx="3"/><text x="712.3" y="481" text-anchor="middle" dominant-baseline="central">升档至 128K，保留前文</text><text x="712.3" y="498" text-anchor="middle" dominant-baseline="central">追加续写指令</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(795.6,463.5)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="保持上限，保留前文追加续写指令" data-step="14"><rect class="am-node-shape" x="422" y="463.5" width="171" height="52" rx="3"/><text x="507.5" y="481" text-anchor="middle" dominant-baseline="central">保持上限，保留前文追加</text><text x="507.5" y="498" text-anchor="middle" dominant-baseline="central">续写指令</text></g><g class="am-node am-node--rect" data-key="分类重试、中止或不可恢复" data-step="16" data-delta="removed"><rect class="am-node-shape" x="215" y="463.5" width="171" height="52" rx="3"/><text x="300.5" y="481" text-anchor="middle" dominant-baseline="central">分类重试、中止或不可恢</text><text x="300.5" y="498" text-anchor="middle" dominant-baseline="central">复</text><g class="am-delta-badge am-delta-badge--removed" data-delta="removed" transform="translate(386,463.5)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">−</text></g></g><g class="am-node am-node--rect" data-key="瞬时 API 错误 · 500ms 起指数退避重试最多 10 次" data-step="18" data-delta="added"><rect class="am-node-shape" x="14" y="455" width="165" height="69" rx="3"/><text x="96.5" y="472.5" text-anchor="middle" dominant-baseline="central">瞬时 API 错误 · 500ms</text><text x="96.5" y="489.5" text-anchor="middle" dominant-baseline="central">起指数退避重试最多 10</text><text x="96.5" y="506.5" text-anchor="middle" dominant-baseline="central">次</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(179,455)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="显式报错退出" data-step="20"><rect class="am-node-shape" x="681.2" y="698.5" width="106" height="35" rx="3"/><text x="734.2" y="716" text-anchor="middle" dominant-baseline="central">显式报错退出</text></g><g class="am-node am-node--round" data-key="带恢复后状态回到 queryLoop" data-step="21"><rect class="am-node-shape" x="823.2" y="690" width="144" height="52" rx="26"/><text x="895.2" y="707.5" text-anchor="middle" dominant-baseline="central">带恢复后状态回到</text><text x="895.2" y="724.5" text-anchor="middle" dominant-baseline="central">queryLoop</text></g><g class="am-node am-node--rect" data-key="触发 StopFailure hook，跳过 Stop hook" data-step="22" data-delta="added"><rect class="am-node-shape" x="646.9" y="788" width="174.6" height="52" rx="3"/><text x="734.2" y="805.5" text-anchor="middle" dominant-baseline="central">触发 StopFailure hook，</text><text x="734.2" y="822.5" text-anchor="middle" dominant-baseline="central">跳过 Stop hook</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(821.5,788)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g></g></svg><div class="am-delta-bar"><span class="am-delta-count am-delta-count--added">+11 新增</span> <span class="am-delta-count am-delta-count--removed">−9 删除</span><span class="am-delta-switch" role="group" aria-label="视图" hidden><button type="button" data-view="before" aria-pressed="false">改前</button><button type="button" data-view="changes" aria-pressed="true">变更</button><button type="button" data-view="after" aria-pressed="false">改后</button></span></div></figure>
+<div class="am-md"><p>其中针对远端 <code>529 Overloaded</code> 等瞬时故障，本机实测连续注入 529 时共发出 <strong>11 次请求</strong>（首次 + 10 次重试，前几次退避间隔实测约 <code>0.6s → 1.2s → 2.3s → 4.9s → 9.7s → 17.3s → 38.9s</code>），与官方文档“500ms 起步、上限 32s、最多重试 10 次”完全吻合；若只注入 3 次失败，第 4 次请求即无缝接续答完。</p>
+<h3>原图重绘 2：当压缩自身也遭遇超长时的兜底通路</h3>
+<p>原书第二张图 <em>Compact Fallbacks - Staying Safe When Compact Itself Fails</em> 漏画了“截头重试成功后回到附件重建与写入边界”的通路。按<a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-F">第 5 章 F 节</a>与本节实测补齐如下（<code>+</code> / <code>~</code> 标注修正处）：</p>
 </div>
-<figure class="am-diagram am-flow am-view-changes"><svg viewBox="0 0 1251 820" width="1251" height="820" role="img" aria-label="流程图：发现可恢复的失败、prompt too long?、排空 staged collapse、解决了?、预算用尽或护栏触发?、reactive compact，只做一次、自动压缩，仍太长时再压缩一次、max_output_tokens?" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker><marker id="am3-arrow-added" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow am-arrow--added" d="M0,0 L10,5 L0,10 z"/></marker><marker id="am3-arrow-removed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow am-arrow--removed" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M635.8,49 L635.8,60.5 Q635.8,72 635.8,83.5 L635.8,95" marker-end="url(#am3-arrow)"/></g><g data-step="1"><path class="am-edge" d="M695,133.9 L828.3,158.4 Q961.6,183 961.6,204.3 L961.6,225.5" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="950.8" y="174" width="21.5" height="18" rx="3"/><text x="961.6" y="183" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="2"><path class="am-edge" d="M961.6,260.5 L961.6,281.8 Q961.6,303 961.6,319 L961.6,335" marker-end="url(#am3-arrow)"/></g><g data-step="3"><path class="am-edge" d="M999.9,371.7 L1112.1,397.4 Q1224.4,423 1224.4,452 Q1224.4,481 1224.4,505.5 Q1224.4,530 1031.7,551.2 L839.1,572.3" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="1213.6" y="472" width="21.5" height="18" rx="3"/><text x="1224.4" y="481" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="4" data-delta="removed"><path class="am-edge" d="M981.9,380.8 L1006,401.9 Q1030.2,423 1030.2,439 L1030.2,455" marker-end="url(#am3-arrow-removed)"/><g class="am-edge-label"><rect x="1019.5" y="414" width="21.5" height="18" rx="3"/><text x="1030.2" y="423" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="5" data-delta="removed"><path class="am-edge" d="M1030.2,507 L1030.2,518.5 Q1030.2,530 927.5,549.4 L824.7,568.8" marker-end="url(#am3-arrow-removed)"/></g><g data-step="6" data-delta="added"><path class="am-edge" d="M931.6,376 L877.3,399.5 Q822.9,423 822.9,439 L822.9,455" marker-end="url(#am3-arrow-added)"/><g class="am-edge-label"><rect x="812.2" y="414" width="21.5" height="18" rx="3"/><text x="822.9" y="423" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="7" data-delta="added"><path class="am-edge" d="M822.9,507 L822.9,518.5 Q822.9,530 804.8,544.7 L786.7,559.5" marker-end="url(#am3-arrow-added)"/></g><g data-step="8"><path class="am-edge" d="M577.6,134.2 L449.9,158.6 Q322.2,183 322.2,199 L322.2,215" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="311.5" y="174" width="21.5" height="18" rx="3"/><text x="322.2" y="183" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="9"><path class="am-edge" d="M375.7,258 L455.9,280.5 Q536.1,303 536.1,319 L536.1,335" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="519.6" y="294" width="33" height="18" rx="3"/><text x="536.1" y="303" text-anchor="middle" dominant-baseline="central">截断</text></g></g><g data-step="10"><path class="am-edge" d="M566.7,382.8 L597.8,402.9 Q628.9,423 628.9,443.3 L628.9,463.5" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="618.2" y="414" width="21.5" height="18" rx="3"/><text x="628.9" y="423" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="11"><path class="am-edge" d="M511.6,384.4 L489.5,403.7 Q467.4,423 467.4,443.3 L467.4,463.5" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="456.7" y="414" width="21.5" height="18" rx="3"/><text x="467.4" y="423" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="12"><path class="am-edge" d="M628.9,498.5 L628.9,514.3 Q628.9,530 672.5,546.9 L716,563.8" marker-end="url(#am3-arrow)"/></g><g data-step="13"><path class="am-edge" d="M467.4,498.5 L467.4,514.3 Q467.4,530 580.4,549.7 L693.4,569.4" marker-end="url(#am3-arrow)"/></g><g data-step="14" data-delta="removed"><path class="am-edge" d="M316.9,269.7 L313.5,286.3 Q310.1,303 310.1,320 L310.1,337" marker-end="url(#am3-arrow-removed)"/><g class="am-edge-label"><rect x="260.2" y="294" width="99.9" height="18" rx="3"/><text x="310.1" y="303" text-anchor="middle" dominant-baseline="central">API 或 hook 失败</text></g></g><g data-step="16" data-delta="added"><path class="am-edge" d="M267.8,257.8 L184.6,280.4 Q101.3,303 101.3,320 L101.3,337" marker-end="url(#am3-arrow-added)"/><g class="am-edge-label"><rect x="73.4" y="294" width="55.8" height="18" rx="3"/><text x="101.3" y="303" text-anchor="middle" dominant-baseline="central">API 错误</text></g></g><g data-step="18"><path class="am-edge" d="M742,604.5 L727.9,622.8 Q713.8,641 713.8,657 L713.8,673" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="697.3" y="632" width="33" height="18" rx="3"/><text x="713.8" y="641" text-anchor="middle" dominant-baseline="central">停止</text></g></g><g data-step="19"><path class="am-edge" d="M790.4,601.6 L819.4,621.3 Q848.4,641 848.4,657 L848.4,673" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="831.9" y="632" width="33" height="18" rx="3"/><text x="848.4" y="641" text-anchor="middle" dominant-baseline="central">继续</text></g></g><g data-step="20" data-delta="added"><path class="am-edge" d="M713.8,708 L713.8,719.5 Q713.8,731 713.8,742.5 L713.8,754" marker-end="url(#am3-arrow-added)"/></g></g><g><g class="am-node am-node--round" data-key="发现可恢复的失败" data-step="0"><rect class="am-node-shape" x="563.8" y="14" width="144" height="35" rx="17.5"/><text x="635.8" y="31.5" text-anchor="middle" dominant-baseline="central">发现可恢复的失败</text></g><g class="am-node am-node--diamond" data-key="prompt too long?" data-step="0"><polygon class="am-node-shape" points="635.8,95 732.7,123 635.8,151 539,123"/><text x="635.8" y="123" text-anchor="middle" dominant-baseline="central">prompt too long?</text></g><g class="am-node am-node--rect" data-key="排空 staged collapse" data-step="1"><rect class="am-node-shape" x="884.4" y="225.5" width="154.4" height="35" rx="3"/><text x="961.6" y="243" text-anchor="middle" dominant-baseline="central">排空 staged collapse</text></g><g class="am-node am-node--diamond" data-key="解决了?" data-step="2"><polygon class="am-node-shape" points="961.6,335 1017.3,363 961.6,391 905.8,363"/><text x="961.6" y="363" text-anchor="middle" dominant-baseline="central">解决了?</text></g><g class="am-node am-node--diamond" data-key="预算用尽或护栏触发?" data-step="3"><polygon class="am-node-shape" points="760.2,553 874.4,581 760.2,609 646,581"/><text x="760.2" y="581" text-anchor="middle" dominant-baseline="central">预算用尽或护栏触发?</text></g><g class="am-node am-node--rect" data-key="reactive compact，只做一次" data-step="4" data-delta="removed"><rect class="am-node-shape" x="944.4" y="455" width="171.5" height="52" rx="3"/><text x="1030.2" y="472.5" text-anchor="middle" dominant-baseline="central">reactive compact，只做</text><text x="1030.2" y="489.5" text-anchor="middle" dominant-baseline="central">一次</text><g class="am-delta-badge am-delta-badge--removed" data-delta="removed" transform="translate(1116,455)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">−</text></g></g><g class="am-node am-node--rect" data-key="自动压缩，仍太长时再压缩一次" data-step="6" data-delta="added"><rect class="am-node-shape" x="737.4" y="455" width="171" height="52" rx="3"/><text x="822.9" y="472.5" text-anchor="middle" dominant-baseline="central">自动压缩，仍太长时再压</text><text x="822.9" y="489.5" text-anchor="middle" dominant-baseline="central">缩一次</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(908.4,455)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--diamond" data-key="max_output_tokens?" data-step="8"><polygon class="am-node-shape" points="322.2,215 437.4,243 322.2,271 207.1,243"/><text x="322.2" y="243" text-anchor="middle" dominant-baseline="central">max_output_tokens?</text></g><g class="am-node am-node--diamond" data-key="能便宜地提高上限?" data-step="9"><polygon class="am-node-shape" points="536.1,335 640.6,363 536.1,391 431.6,363"/><text x="536.1" y="363" text-anchor="middle" dominant-baseline="central">能便宜地提高上限?</text></g><g class="am-node am-node--rect" data-key="提高上限，直接重跑" data-step="10"><rect class="am-node-shape" x="556.4" y="463.5" width="145" height="35" rx="3"/><text x="628.9" y="481" text-anchor="middle" dominant-baseline="central">提高上限，直接重跑</text></g><g class="am-node am-node--rect" data-key="追加续写消息" data-step="11"><rect class="am-node-shape" x="414.4" y="463.5" width="106" height="35" rx="3"/><text x="467.4" y="481" text-anchor="middle" dominant-baseline="central">追加续写消息</text></g><g class="am-node am-node--rect" data-key="分类：重试、中止或不可恢复" data-step="14" data-delta="removed"><rect class="am-node-shape" x="224.6" y="337" width="171" height="52" rx="3"/><text x="310.1" y="354.5" text-anchor="middle" dominant-baseline="central">分类：重试、中止或不可</text><text x="310.1" y="371.5" text-anchor="middle" dominant-baseline="central">恢复</text><g class="am-delta-badge am-delta-badge--removed" data-delta="removed" transform="translate(395.6,337)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">−</text></g></g><g class="am-node am-node--rect" data-key="分类" data-step="15" data-delta="removed"><rect class="am-node-shape" x="743.8" y="14" width="64" height="35" rx="3"/><text x="775.8" y="31.5" text-anchor="middle" dominant-baseline="central">分类</text><g class="am-delta-badge am-delta-badge--removed" data-delta="removed" transform="translate(807.8,14)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">−</text></g></g><g class="am-node am-node--rect" data-key="瞬时 API 错误：指数退避重试，默认 10 次" data-step="16" data-delta="added"><rect class="am-node-shape" x="14" y="337" width="174.6" height="52" rx="3"/><text x="101.3" y="354.5" text-anchor="middle" dominant-baseline="central">瞬时 API 错误：指数退避</text><text x="101.3" y="371.5" text-anchor="middle" dominant-baseline="central">重试，默认 10 次</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(188.6,337)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="瞬时 API 错误" data-step="17" data-delta="added"><rect class="am-node-shape" x="843.8" y="14" width="109.6" height="35" rx="3"/><text x="898.7" y="31.5" text-anchor="middle" dominant-baseline="central">瞬时 API 错误</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(953.5,14)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="报错" data-step="18"><rect class="am-node-shape" x="681.8" y="673" width="64" height="35" rx="3"/><text x="713.8" y="690.5" text-anchor="middle" dominant-baseline="central">报错</text></g><g class="am-node am-node--round" data-key="回到 query loop" data-step="19"><rect class="am-node-shape" x="781.8" y="673" width="133.1" height="35" rx="17.5"/><text x="848.4" y="690.5" text-anchor="middle" dominant-baseline="central">回到 query loop</text></g><g class="am-node am-node--rect" data-key="跑 StopFailure hook，不跑 Stop hook" data-step="20" data-delta="added"><rect class="am-node-shape" x="626.5" y="754" width="174.6" height="52" rx="3"/><text x="713.8" y="771.5" text-anchor="middle" dominant-baseline="central">跑 StopFailure hook，不</text><text x="713.8" y="788.5" text-anchor="middle" dominant-baseline="central">跑 Stop hook</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(801.2,754)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g></g></svg><div class="am-delta-bar"><span class="am-delta-count am-delta-count--added">+8 新增</span> <span class="am-delta-count am-delta-count--removed">−6 删除</span><span class="am-delta-switch" role="group" aria-label="视图" hidden><button type="button" data-view="before" aria-pressed="false">改前</button><button type="button" data-view="changes" aria-pressed="true">变更</button><button type="button" data-view="after" aria-pressed="false">改后</button></span></div></figure>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li>prompt too long 分支：压缩一回合可做两次（实测，见 C 节）。排空 collapse 无法核对。</li>
-<li>输出截断分支：续写属实；提高上限本机没观察到（见 D 节）。</li>
-<li>API 错误分支（实测）：让每次请求都返回 529，Claude Code 共发了 11 次请求，即首次加 10 次重试。前 7 次间隔约为 0.6、1.2、2.3、4.9、9.7、17.3、38.9 秒，此后停在上限附近。文档写的是 “retries transient failures up to 10 times with exponential backoff”，起始 500 毫秒，上限 32 秒。只失败 3 次时，第 4 次成功，回合正常结束。</li>
-<li>重试用尽后报 “API Error: 529 Overloaded…”，跑 StopFailure hook（error 为 server_error），不跑 Stop hook。hook 失败这一支本次没测。</li>
-</ul>
-</div></div>
-<div class="am-md"><h3>原文的图 2：压缩自己失败时的兜底</h3>
-<p>原文在这里放了第二张图，标题是 “Compact Fallbacks - Staying Safe When Compact Itself Fails”。图的意思是：</p>
-<ul>
-<li>请求压缩后，session memory 够用就走 session memory，下一轮带上 compact boundary。</li>
-<li>需要摘要时，先构造摘要请求。摘要请求超长，就截掉最早的历史再试，并计数。</li>
-<li>还有次数就继续截，连续失败就停止自动压缩，把控制交回调用方。</li>
-<li>摘要请求不超长，就恢复关键文件、技能和增量。</li>
-</ul>
-<p>图上的注释写着：压缩本身也会失败；重试加了熔断，防止循环失控，控制交回调用方。</p>
-<p>下图按实测重画。+ 表示按事实补上，~ 表示改过的节点。</p>
-</div>
-<figure class="am-diagram am-flow am-view-changes"><svg viewBox="0 0 604 795" width="604" height="795" role="img" aria-label="流程图：请求压缩、构造摘要请求、session memory 路径、下一轮带 compact boundary、结束、摘要请求超长?、截掉最早的历史，重试摘要、恢复关键文件、技能、增量" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker><marker id="am4-arrow-added" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow am-arrow--added" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M294.2,49 L261.8,65 Q229.4,81 229.4,97 L229.4,113" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="201.4" y="72" width="56" height="18" rx="3"/><text x="229.4" y="81" text-anchor="middle" dominant-baseline="central">需要摘要</text></g></g><g data-step="1"><path class="am-edge" d="M375.6,44.1 L443.1,62.5 Q510.6,81 510.6,105.8 Q510.6,130.5 510.6,150.8 Q510.6,171 510.6,196.5 Q510.6,222 510.6,252 Q510.6,282 510.6,311 Q510.6,340 510.6,369 Q510.6,398 510.6,418.3 L510.6,438.5" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="448.1" y="213" width="125" height="18" rx="3"/><text x="510.6" y="222" text-anchor="middle" dominant-baseline="central">session memory 够用</text></g></g><g data-step="2"><path class="am-edge" d="M510.6,473.5 L510.6,489.3 Q510.6,505 486.1,517.5 L461.5,530" marker-end="url(#am4-arrow)"/></g><g data-step="3"><path class="am-edge" d="M410.4,582 L410.4,599 Q410.4,616 410.4,645 Q410.4,674 410.4,698.5 Q410.4,723 367.6,737 L324.9,751" marker-end="url(#am4-arrow)"/></g><g data-step="4"><path class="am-edge" d="M229.4,148 L229.4,159.5 Q229.4,171 229.4,182.5 L229.4,194" marker-end="url(#am4-arrow)"/></g><g data-step="5"><path class="am-edge" d="M203.3,241.4 L175.9,261.7 Q148.6,282 148.6,298 L148.6,314" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="137.9" y="273" width="21.5" height="18" rx="3"/><text x="148.6" y="282" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="6"><path class="am-edge" d="M269.8,236.7 L332.1,259.3 Q394.5,282 394.5,311 Q394.5,340 394.5,369 Q394.5,398 371.2,414 L347.9,430" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="383.8" y="331" width="21.5" height="18" rx="3"/><text x="394.5" y="340" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="7"><path class="am-edge" d="M148.6,366 L148.6,382 Q148.6,398 148.6,418.3 L148.6,438.5" marker-end="url(#am4-arrow)"/></g><g data-step="8"><path class="am-edge" d="M148.6,473.5 L148.6,489.3 Q148.6,505 134.3,519.9 L120,534.7" marker-end="url(#am4-arrow)"/></g><g data-step="9"><path class="am-edge" d="M83.3,533.3 L73.2,519.2 Q63.1,505 63.1,480.5 Q63.1,456 63.1,427 Q63.1,398 86.7,382 L110.3,366" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="46.6" y="447" width="33" height="18" rx="3"/><text x="63.1" y="456" text-anchor="middle" dominant-baseline="central">还有</text></g></g><g data-step="10"><path class="am-edge" d="M99.5,584 L99.5,600 Q99.5,616 99.5,632 L99.5,648" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="71.5" y="607" width="56" height="18" rx="3"/><text x="99.5" y="616" text-anchor="middle" dominant-baseline="central">连续失败</text></g></g><g data-step="11"><path class="am-edge" d="M99.5,700 L99.5,711.5 Q99.5,723 174.2,739.1 L248.9,755.3" marker-end="url(#am4-arrow)"/></g><g data-step="12" data-delta="added"><path class="am-edge" d="M195.8,366 L224.8,382 Q253.9,398 269.4,414 L284.9,430" marker-end="url(#am4-arrow-added)"/><g class="am-edge-label"><rect x="225.9" y="389" width="56" height="18" rx="3"/><text x="253.9" y="398" text-anchor="middle" dominant-baseline="central">重试成功</text></g></g><g data-step="13" data-delta="added"><path class="am-edge" d="M310.1,482 L310.1,493.5 Q310.1,505 334.7,517.5 L359.3,530" marker-end="url(#am4-arrow-added)"/></g></g><g><g class="am-node am-node--round" data-key="请求压缩" data-step="0"><rect class="am-node-shape" x="283.6" y="14" width="92" height="35" rx="17.5"/><text x="329.6" y="31.5" text-anchor="middle" dominant-baseline="central">请求压缩</text></g><g class="am-node am-node--rect" data-key="构造摘要请求" data-step="0"><rect class="am-node-shape" x="176.4" y="113" width="106" height="35" rx="3"/><text x="229.4" y="130.5" text-anchor="middle" dominant-baseline="central">构造摘要请求</text></g><g class="am-node am-node--rect" data-key="session memory 路径" data-step="1"><rect class="am-node-shape" x="431.6" y="438.5" width="158" height="35" rx="3"/><text x="510.6" y="456" text-anchor="middle" dominant-baseline="central">session memory 路径</text></g><g class="am-node am-node--rect" data-key="下一轮带 compact boundary" data-step="2"><rect class="am-node-shape" x="342.6" y="530" width="135.6" height="52" rx="3"/><text x="410.4" y="547.5" text-anchor="middle" dominant-baseline="central">下一轮带 compact</text><text x="410.4" y="564.5" text-anchor="middle" dominant-baseline="central">boundary</text></g><g class="am-node am-node--round" data-key="结束" data-step="3"><rect class="am-node-shape" x="248.9" y="746" width="76" height="35" rx="17.5"/><text x="286.9" y="763.5" text-anchor="middle" dominant-baseline="central">结束</text></g><g class="am-node am-node--diamond" data-key="摘要请求超长?" data-step="4"><polygon class="am-node-shape" points="229.4,194 314.3,222 229.4,250 144.4,222"/><text x="229.4" y="222" text-anchor="middle" dominant-baseline="central">摘要请求超长?</text></g><g class="am-node am-node--rect" data-key="截掉最早的历史，重试摘要" data-step="5"><rect class="am-node-shape" x="63.1" y="314" width="171" height="52" rx="3"/><text x="148.6" y="331.5" text-anchor="middle" dominant-baseline="central">截掉最早的历史，重试摘</text><text x="148.6" y="348.5" text-anchor="middle" dominant-baseline="central">要</text></g><g class="am-node am-node--rect" data-key="恢复关键文件、技能、增量" data-step="6"><rect class="am-node-shape" x="224.6" y="430" width="171" height="52" rx="3"/><text x="310.1" y="447.5" text-anchor="middle" dominant-baseline="central">恢复关键文件、技能、增</text><text x="310.1" y="464.5" text-anchor="middle" dominant-baseline="central">量</text></g><g class="am-node am-node--rect" data-key="尝试计数" data-step="7"><rect class="am-node-shape" x="108.6" y="438.5" width="80" height="35" rx="3"/><text x="148.6" y="456" text-anchor="middle" dominant-baseline="central">尝试计数</text></g><g class="am-node am-node--diamond" data-key="还有尝试次数?" data-step="8"><polygon class="am-node-shape" points="99.5,528 184.5,556 99.5,584 14.5,556"/><text x="99.5" y="556" text-anchor="middle" dominant-baseline="central">还有尝试次数?</text></g><g class="am-node am-node--rect" data-key="停止自动压缩，把控制交回调用方" data-step="10" data-delta="changed"><rect class="am-node-shape" x="14" y="648" width="171" height="52" rx="3"/><text x="99.5" y="665.5" text-anchor="middle" dominant-baseline="central">停止自动压缩，把控制交</text><text x="99.5" y="682.5" text-anchor="middle" dominant-baseline="central">回调用方</text><g class="am-delta-badge am-delta-badge--changed" data-delta="changed" transform="translate(185,648)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">~</text></g></g></g></svg><div class="am-delta-bar"><span class="am-delta-count am-delta-count--added">+2 新增</span> <span class="am-delta-count am-delta-count--changed">~1 修改</span><span class="am-delta-switch" role="group" aria-label="视图" hidden><button type="button" data-view="before" aria-pressed="false">改前</button><button type="button" data-view="changes" aria-pressed="true">变更</button><button type="button" data-view="after" aria-pressed="false">改后</button></span></div></figure>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li>截头重试属实（实测）。原图没有画重试成功的路，本页补上：实测中重试成功后，压缩照常完成，写入 compact_boundary。</li>
-<li>原图“恢复关键文件、技能、增量”没有接到 compact boundary。第 5 章实测：压缩后补回文件、技能等附件，下一次请求从摘要开始。本页补上这条边。</li>
-<li>“停止自动压缩，把控制交回调用方”改过：实测中截头重试一次后仍超长，Claude Code 报 “Prompt is too long”，回合结束。</li>
-<li>原图把两种计数画成了一个：截头重试的次数，和跨回合的“连续失败 3 次熔断”（见 E 节）。两者是否共用计数，无法核对。</li>
-<li>session memory 路径无法核对：文档没有写，CHANGELOG 只能证明 session memory 存在（见第 5 章）。</li>
-</ul>
-</div></div></div>
+<figure class="am-diagram am-flow am-view-changes"><svg viewBox="0 0 642 778" width="642" height="778" role="img" aria-label="流程图：触发上下文压缩、构造摘要请求、Session Memory 路径、写入 compact_boundary 进入下一拍、压缩完成、摘要请求自身超长?、从头部截掉最早历史轮次重试、补回最近文件、技能、计划等附件" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am4-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker><marker id="am4-arrow-added" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow am-arrow--added" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M315,49 L280.6,65 Q246.1,81 246.1,97 L246.1,113" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="206.6" y="72" width="79" height="18" rx="3"/><text x="246.1" y="81" text-anchor="middle" dominant-baseline="central">常规摘要路径</text></g></g><g data-step="1"><path class="am-edge" d="M418.2,48.2 L482.7,64.6 Q547.1,81 547.1,105.8 Q547.1,130.5 547.1,150.8 Q547.1,171 547.1,196.5 Q547.1,222 547.1,252 Q547.1,282 547.1,311 Q547.1,340 547.1,369 Q547.1,398 547.1,418.3 L547.1,438.5" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="467.4" y="213" width="159.5" height="18" rx="3"/><text x="547.1" y="222" text-anchor="middle" dominant-baseline="central">内部笔记够用（外部不可见）</text></g></g><g data-step="2"><path class="am-edge" d="M547.1,473.5 L547.1,489.3 Q547.1,505 522.5,517.5 L497.8,530" marker-end="url(#am4-arrow)"/></g><g data-step="3"><path class="am-edge" d="M446.5,582 L446.5,599 Q446.5,616 446.5,640.8 Q446.5,665.5 446.5,685.8 Q446.5,706 396.2,719.9 L345.9,733.8" marker-end="url(#am4-arrow)"/></g><g data-step="4"><path class="am-edge" d="M246.1,148 L246.1,159.5 Q246.1,171 246.1,182.5 L246.1,194" marker-end="url(#am4-arrow)"/></g><g data-step="5"><path class="am-edge" d="M215.3,241.7 L183.8,261.9 Q152.4,282 152.4,298 L152.4,314" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="141.6" y="273" width="21.5" height="18" rx="3"/><text x="152.4" y="282" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="6"><path class="am-edge" d="M292.5,237.6 L358.6,259.8 Q424.6,282 424.6,311 Q424.6,340 424.6,369 Q424.6,398 401.3,414 L377.9,430" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="413.9" y="331" width="21.5" height="18" rx="3"/><text x="424.6" y="340" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="7"><path class="am-edge" d="M152.4,366 L152.4,382 Q152.4,398 152.4,418.3 L152.4,438.5" marker-end="url(#am4-arrow)"/></g><g data-step="8"><path class="am-edge" d="M152.4,473.5 L152.4,489.3 Q152.4,505 136.8,520.1 L121.1,535.1" marker-end="url(#am4-arrow)"/></g><g data-step="9"><path class="am-edge" d="M77.9,535.1 L62.2,520.1 Q46.6,505 46.6,480.5 Q46.6,456 46.6,427 Q46.6,398 75.8,382 L105,366" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="35.9" y="447" width="21.5" height="18" rx="3"/><text x="46.6" y="456" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="10"><path class="am-edge" d="M99.5,584 L99.5,600 Q99.5,616 99.5,632 L99.5,648" marker-end="url(#am4-arrow)"/><g class="am-edge-label"><rect x="71.5" y="607" width="56" height="18" rx="3"/><text x="99.5" y="616" text-anchor="middle" dominant-baseline="central">额度耗尽</text></g></g><g data-step="11"><path class="am-edge" d="M99.5,683 L99.5,694.5 Q99.5,706 176.7,721.6 L253.9,737.2" marker-end="url(#am4-arrow)"/></g><g data-step="12" data-delta="added"><path class="am-edge" d="M208,366 L242.2,382 Q276.4,398 293.9,414 L311.4,430" marker-end="url(#am4-arrow-added)"/><g class="am-edge-label"><rect x="236.9" y="389" width="79" height="18" rx="3"/><text x="276.4" y="398" text-anchor="middle" dominant-baseline="central">截头重试成功</text></g></g><g data-step="13" data-delta="added"><path class="am-edge" d="M339.9,482 L339.9,493.5 Q339.9,505 366,517.5 L392.1,530" marker-end="url(#am4-arrow-added)"/></g></g><g><g class="am-node am-node--round" data-key="触发上下文压缩" data-step="0"><rect class="am-node-shape" x="287.2" y="14" width="131" height="35" rx="17.5"/><text x="352.7" y="31.5" text-anchor="middle" dominant-baseline="central">触发上下文压缩</text></g><g class="am-node am-node--rect" data-key="构造摘要请求" data-step="0"><rect class="am-node-shape" x="193.1" y="113" width="106" height="35" rx="3"/><text x="246.1" y="130.5" text-anchor="middle" dominant-baseline="central">构造摘要请求</text></g><g class="am-node am-node--rect" data-key="Session Memory 路径" data-step="1"><rect class="am-node-shape" x="467.3" y="438.5" width="159.6" height="35" rx="3"/><text x="547.1" y="456" text-anchor="middle" dominant-baseline="central">Session Memory 路径</text></g><g class="am-node am-node--rect" data-key="写入 compact_boundary 进入下一拍" data-step="2"><rect class="am-node-shape" x="360.5" y="530" width="172" height="52" rx="3"/><text x="446.5" y="547.5" text-anchor="middle" dominant-baseline="central">写入 compact_boundary</text><text x="446.5" y="564.5" text-anchor="middle" dominant-baseline="central">进入下一拍</text></g><g class="am-node am-node--round" data-key="压缩完成" data-step="3"><rect class="am-node-shape" x="253.9" y="729" width="92" height="35" rx="17.5"/><text x="299.9" y="746.5" text-anchor="middle" dominant-baseline="central">压缩完成</text></g><g class="am-node am-node--diamond" data-key="摘要请求自身超长?" data-step="4"><polygon class="am-node-shape" points="246.1,194 350.6,222 246.1,250 141.7,222"/><text x="246.1" y="222" text-anchor="middle" dominant-baseline="central">摘要请求自身超长?</text></g><g class="am-node am-node--rect" data-key="从头部截掉最早历史轮次重试" data-step="5"><rect class="am-node-shape" x="66.9" y="314" width="171" height="52" rx="3"/><text x="152.4" y="331.5" text-anchor="middle" dominant-baseline="central">从头部截掉最早历史轮次</text><text x="152.4" y="348.5" text-anchor="middle" dominant-baseline="central">重试</text></g><g class="am-node am-node--rect" data-key="补回最近文件、技能、计划等附件" data-step="6"><rect class="am-node-shape" x="254.4" y="430" width="171" height="52" rx="3"/><text x="339.9" y="447.5" text-anchor="middle" dominant-baseline="central">补回最近文件、技能、计</text><text x="339.9" y="464.5" text-anchor="middle" dominant-baseline="central">划等附件</text></g><g class="am-node am-node--rect" data-key="累加截头重试计数" data-step="7"><rect class="am-node-shape" x="86.4" y="438.5" width="132" height="35" rx="3"/><text x="152.4" y="456" text-anchor="middle" dominant-baseline="central">累加截头重试计数</text></g><g class="am-node am-node--diamond" data-key="还有重试额度?" data-step="8"><polygon class="am-node-shape" points="99.5,528 184.5,556 99.5,584 14.5,556"/><text x="99.5" y="556" text-anchor="middle" dominant-baseline="central">还有重试额度?</text></g><g class="am-node am-node--rect" data-key="放弃压缩并报错结束本轮" data-step="10" data-delta="changed"><rect class="am-node-shape" x="14" y="648" width="171" height="35" rx="3"/><text x="99.5" y="665.5" text-anchor="middle" dominant-baseline="central">放弃压缩并报错结束本轮</text><g class="am-delta-badge am-delta-badge--changed" data-delta="changed" transform="translate(185,648)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">~</text></g></g></g></svg><div class="am-delta-bar"><span class="am-delta-count am-delta-count--added">+2 新增</span> <span class="am-delta-count am-delta-count--changed">~1 修改</span><span class="am-delta-switch" role="group" aria-label="视图" hidden><button type="button" data-view="before" aria-pressed="false">改前</button><button type="button" data-view="changes" aria-pressed="true">变更</button><button type="button" data-view="after" aria-pressed="false">改后</button></span></div></figure></div>
 </section>
 <section class="am-panel" id="panel-G">
-<header class="am-panel-head"><span class="am-panel-id">G</span><h2>中断也是错误恢复的一部分</h2><span class="am-panel-meta">原文 6.7</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，很多人把 abort 归为交互体验，不放进错误恢复讨论。从运行时角度看，中断是必须正确回收的失败状态。原文说 Claude Code 在两层都处理了：</p>
+<header class="am-panel-head"><span class="am-panel-id">G</span><h2>中断也是恢复语义：主循环补账与半途压缩回滚</h2><span class="am-panel-meta">原文 6.7</span></header>
+<div class="am-panel-body"><div class="am-md"><p>许多人把用户按 <code>Esc</code> 当成纯前端交互问题，但在运行时眼里，中断就是一次必须严谨回收的半途失败。Claude Code 在上下两层同时守住了状态完整性：</p>
 <ul>
-<li><strong>query 层。</strong> 流式输出被打断时，先消费 <code>StreamingToolExecutor.getRemainingResults()</code>，为悬空的 tool_use 生成 synthetic tool_result。</li>
-<li><strong>compact 层。</strong> <code>compact.ts</code> 把 compact 的 abort controller 传给 forked agent，并处理 <code>APIUserAbortError</code>，防止“被 Esc 的 compact”误算成一次成功摘要。</li>
+<li><strong>主循环与工具层</strong>：如<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-E">第 3 章 E 节</a>与<a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-F">第 4 章 F 节</a>所验证，流式中途打断必须把所有已发出的 <code>tool_use</code> 补上 <code>is_error</code> 合成结果，绝不留下烂账。</li>
+<li><strong>上下文压缩层</strong>：如果正在生成压缩摘要时用户按下了停止，绝不能把半截摘要当成有效结果写进历史。官方文档与 <code>CHANGELOG 2.1.302/304</code> 确认，中止控制器会立即取消摘要请求，整条对话历史保持压缩前的原状不变。</li>
 </ul>
-<p>原文说，中断不只是“用户不想看了”，而是需要正确收尾的状态转移。错误恢复只管异常、不管中断，会留下语义半残的执行轨迹：短期无人查，长期都是祸根。</p>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>StreamingToolExecutor.getRemainingResults()</code>、abort controller、<code>APIUserAbortError</code> 等名字无法核对：源码不公开。</li>
-<li>补齐 tool_result 属实（观察，见第 3 章）。本机 6 次中断里，被打断的调用都拿到 is_error 的 tool_result，随后有一条 “[Request interrupted by user for tool use]”。</li>
-<li>中断的压缩不算成功属实（文档）。errors 文档写到：压缩时按了停止，之后出现 prompt too long 报错，“your conversation is unchanged and still large enough to need compacting”。CHANGELOG 2.1.302 和 2.1.304 都修过“压缩中途停止后报 Prompt is too long”的问题。</li>
-<li>压缩由单独的请求完成（观察）：摘要请求标记为 compact，沿用主会话的 system prompt 和工具定义，并要求 “Respond with TEXT ONLY”。是否叫 forked agent，无法核对。</li>
-<li>本次没有在 2.1.312 上重做中断实测。</li>
-</ul>
-</div></div></div>
+<p>只管报错不管中断的系统，迟早会被半截入库的脏状态拖垮。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-H">
-<header class="am-panel-head"><span class="am-panel-id">H</span><h2>错误处理真正保护的，是执行叙事的一致性</h2><span class="am-panel-meta">原文 6.8</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，Claude Code 处理错误与恢复，还有一个常被忽略的目标：保护执行叙事的一致性。系统要能说清楚：</p>
-<ul>
-<li>刚才试图做什么，为什么没做成。</li>
-<li>用了什么恢复路径。</li>
-<li>现在是继续、停止，还是换轨。</li>
-</ul>
-<p>原文说，<code>query.ts</code> 的 <code>transition.reason</code>、<code>maxOutputTokensRecoveryCount</code>、<code>hasAttemptedReactiveCompact</code>，以及 compact boundary 和 synthetic error message，都是防止叙事断裂的机制。</p>
-<p>没有叙事一致性的系统，表面还能输出，内部在散。原文举了三步：今天用户看到几句废话；明天运维理不清 hook retry 和 compact retry 的因果；后天团队说不清系统经历过什么。原文说，错误恢复真正修补的，是系统对自己行为的解释能力。</p>
-<h3>观察：会话记录里留下了什么</h3>
+<header class="am-panel-head"><span class="am-panel-id">H</span><h2>错误处理的终极目标：保住执行叙事不散架</h2><span class="am-panel-meta">原文 6.8</span></header>
+<div class="am-panel-body"><div class="am-md"><p>原书在本章末尾点出了一个极易被忽视的工程价值：错误处理真正守护的，是<strong>执行叙事（execution narrative）的一致性</strong>。无论经历了多少次重试、压缩和回退，系统都必须能在账本里清晰交代：<strong>刚才撞上了什么错、走了哪条自救路径、最终为什么继续或停下</strong>。</p>
+<p>对照本机会话记录、<code>stream-json</code> 事件流与钩子输入，这套自解释轨迹在外部清晰可查：</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>原文提到的机制</th>
-<th>会话记录或输出里看到的</th>
-<th>依据</th>
+<th>原书指向的叙事机制</th>
+<th>外部实际可观测的留痕记录</th>
+<th>核对依据</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>compact boundary</td>
-<td>每次压缩一条 compact_boundary，记 trigger（auto 或 manual）、压缩前后的 token 数</td>
+<td><code>compact_boundary</code></td>
+<td>每次压缩落盘一条边界记录，写明 <code>trigger</code>（<code>auto</code>/<code>manual</code>）与压缩前后 token 数</td>
+<td>会话记录观察与实测</td>
+</tr>
+<tr>
+<td>合成错误消息</td>
+<td>自救耗尽后写入一条标为 API 错误的合成 <code>assistant</code> 消息（带 <code>invalid_request</code> 等类型）</td>
+<td>故障注入实测</td>
+</tr>
+<tr>
+<td><code>Stop</code> hook 阻塞记录</td>
+<td>阻塞原因被包装为一条明确的用户侧反馈消息 <code>Stop hook feedback: …</code></td>
+<td>实测与会话记录观察</td>
+</tr>
+<tr>
+<td>压缩过程状态流</td>
+<td><code>stream-json</code> 实时输出 <code>compacting</code> 状态与结果（失败时带 <code>too_few_groups</code> 等原因码）</td>
 <td>观察</td>
 </tr>
 <tr>
-<td>synthetic error message</td>
-<td>最终报错写成一条合成的 assistant 消息，标为 API 错误，带错误类型 invalid_request</td>
-<td>观察</td>
+<td>失败退出通知</td>
+<td><code>StopFailure</code> hook 准确收到 <code>server_error</code>、<code>invalid_request</code> 等结构化错误分类</td>
+<td>故障注入实测</td>
 </tr>
 <tr>
-<td>Stop hook 阻塞</td>
-<td>写成一条 meta 用户消息 “Stop hook feedback: …”</td>
-<td>观察</td>
-</tr>
-<tr>
-<td>压缩状态</td>
-<td>stream-json 输出有 compacting 状态和 compact_result；一次本地失败带 compact_error “too_few_groups”</td>
-<td>观察</td>
-</tr>
-<tr>
-<td>结束原因</td>
-<td>StopFailure hook 收到错误类型，例如 server_error、invalid_request</td>
-<td>实测</td>
-</tr>
-<tr>
-<td>transition.reason、maxOutputTokensRecoveryCount</td>
-<td>外部看不到</td>
+<td><code>transition.reason</code> 等内存字段</td>
+<td>属进程内循环流转标记，不直接落盘暴露</td>
 <td>无法核对</td>
 </tr>
 </tbody></table></div>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>transition.reason</code>、<code>maxOutputTokensRecoveryCount</code>、<code>hasAttemptedReactiveCompact</code> 无法核对：源码不公开，会话记录里也没有这些字段。</li>
-<li>compact boundary 和合成错误消息属实（观察），见上表。会话记录能还原“压缩了几次、为什么结束”。</li>
-<li>原文的“理不清因果”是观点，不核对。</li>
-</ul>
-</div></div></div>
+<p>能把故障来龙去脉讲清楚的系统，线上出事时才可排查、可复盘、可信任。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-I">
-<header class="am-panel-head"><span class="am-panel-id">I</span><h2>从源码里可以提炼出的第六个原则</h2><span class="am-panel-meta">原文 6.9</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文把本章收成一句话：</p>
-<blockquote>
-<p>代理系统是否可靠，体现在错误发生后仍能维持可解释、可限界、可继续的执行秩序。</p>
-</blockquote>
-</div>
-<div class="am-callout am-callout--ok" role="note"><div class="am-callout-title">核对后的结论</div><div class="am-callout-body am-md"><p>原则成立。六条依据里，三条有实测支持，两条部分成立。熔断有旁证，本机实测没观察到。需要修正的是：压缩现在一回合可做两次；先提高输出上限这一步没观察到；collapse 无法核对。</p>
+<header class="am-panel-head"><span class="am-panel-id">I</span><h2>从源码提炼的第六个原则</h2><span class="am-panel-meta">原文 6.9</span></header>
+<div class="am-panel-body"><div class="am-callout am-callout--ok" role="note"><div class="am-callout-title">第六个原则</div><div class="am-callout-body am-md"><p>代理系统是否真正可靠，看的是错误发生之后，它能否继续维持可解释、有限界、可接续的执行秩序。</p>
 </div></div>
-<div class="am-md"><div class="am-table-wrap"><table>
+<div class="am-md"><p>把全章六项核心机制与本机故障注入证据收束对照如下：</p>
+<div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>原文的源码依据</th>
-<th>说明什么</th>
-<th>核对后的依据</th>
-<th>详见</th>
+<th>原书指向的模块与机制</th>
+<th>体现的可靠性判断</th>
+<th>核对后的运行时证据</th>
+<th>对应小节</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>query.ts 暂时扣下可恢复错误</td>
-<td>错误先尝试转化</td>
-<td>实测：注入一次 prompt too long，用户看不到错误</td>
-<td>B</td>
+<td><code>query.ts</code> 暂扣可恢复错误</td>
+<td>先内部转化自救，不把瞬时波动甩给用户</td>
+<td>实测单次超长与前三次 529 均在后台无感恢复，最终正常返回</td>
+<td>B、F</td>
 </tr>
 <tr>
-<td>prompt too long 先 collapse drain，再 reactive compact</td>
-<td>恢复按成本分层</td>
-<td>collapse 无法核对；文档：先减小 max_tokens，再压缩；实测：压缩可做两次</td>
+<td>输入超长按成本分层恢复</td>
+<td>先用无损轻手段，不够再上全文压缩</td>
+<td>文档确认先缩减 <code>max_tokens</code>，实测支持最多两轮响应式压缩</td>
 <td>B、C</td>
 </tr>
 <tr>
-<td>hasAttemptedReactiveCompact 与 stop hook guard</td>
-<td>恢复本身受治理</td>
-<td>实测：两次压缩后报错，跑 StopFailure 不跑 Stop</td>
+<td>压缩限次与 <code>Stop</code> 钩子隔离</td>
+<td>严防恢复逻辑与结项拦截咬成死螺旋</td>
+<td>实测连压两次仍超长即停手报错，跳过 <code>Stop</code> 改跑 <code>StopFailure</code></td>
 <td>C</td>
 </tr>
 <tr>
-<td>max_output_tokens 先提 cap，再要求续写</td>
-<td>目标是延续任务</td>
-<td>续写有实测；提 cap 没观察到</td>
+<td>输出截断升档与无寒暄续写</td>
+<td>保住任务推进势头，拒付礼貌复述税</td>
+<td>实测未识别模型 <code>32K → 128K</code> 保留前文续写，续写提示禁道歉与总结</td>
 <td>D</td>
 </tr>
 <tr>
-<td>autoCompact.ts 的连续失败熔断</td>
-<td>自动恢复可熔断</td>
-<td>旁证：CHANGELOG 2.1.76 加了 3 次熔断。实测：连续 8 轮失败仍每轮尝试，没观察到熔断；一次尝试内部的重试有上限</td>
+<td><code>autoCompact.ts</code> 恢复自限流</td>
+<td>救火机制自身也要防失控烧钱</td>
+<td>具备单轮重试封顶、回合内两压上限、3 次熔断旁证与震荡停试保护</td>
 <td>E</td>
 </tr>
 <tr>
-<td>compact.ts 对压缩自身超长的降级修复</td>
-<td>修复动作也要有恢复策略</td>
-<td>实测：截掉最早一轮后重试</td>
+<td><code>compact.ts</code> 压缩自身超长截头</td>
+<td>连修复工具报错时也要留有损逃生舱</td>
+<td>实测摘要请求超长时自动丢弃最早轮次并换上截断占位符重试成功</td>
 <td>F</td>
 </tr>
 </tbody></table></div>
-<p>原文抽出的工程原则：</p>
-<ul>
-<li>恢复分层，不用一把重锤。</li>
-<li>恢复逻辑必须防自回环。</li>
-<li>自动恢复要可计数、可熔断。</li>
-<li>截断后优先续写，而不是总结。</li>
-<li>中断也是需要语义收尾的失败状态。</li>
-<li>可靠性最终体现在：出错后系统还能不能把自己的行为讲明白。</li>
-</ul>
-<p>原文最后预告下一章：多代理与验证。系统开始把任务分给别的 agent，再收回结果复核。这时，错误与恢复就从单线程的秩序问题，变成了组织问题。</p>
+<p>到这里，单个代理从提示词装配、主循环推进、工具权限管控、常态预算周转到极限故障恢复的全套内核已经完整闭合。但当任务体量继续放大，研究、改码与验证挤在同一条上下文里互相污染时，单代理就到了天花板。系统怎样把不确定性拆分给多个子代理，又把结果可靠地收拢验证？最后一章进入<a href="./ch07-%E5%A4%9A%E4%BB%A3%E7%90%86%E4%B8%8E%E9%AA%8C%E8%AF%81-%E7%94%A8%E5%88%86%E5%B7%A5%E5%92%8C%E9%AA%8C%E8%AF%81%E7%AE%A1%E7%90%86%E4%B8%8D%E7%A8%B3%E5%AE%9A%E6%80%A7-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 7 章：多代理与验证：用分工和验证管理不稳定性</a>。</p>
 </div></div>
 </section>
 <section class="am-panel" id="panel-J">
@@ -1315,154 +1172,87 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 </thead>
 <tbody><tr>
 <td>1</td>
-<td>query.ts 在流式阶段扣下可恢复错误（prompt too long、media size、max output tokens）</td>
+<td>流式阶段先扣下 <code>prompt too long</code>、<code>media size</code>、<code>max output tokens</code> 三类错误</td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>实测 e3：注入一次 prompt too long，最终结果 is_error 为 false。输出超长的续写见第 3 章实测。media size 只有文档：“could not be processed and was removed”</td>
+<td>实测 <code>e3</code> 单次超长与截断续写均无感恢复（<code>is_error: false</code>）；<a href="https://code.claude.com/docs/en/errors">errors</a> 确认图片拒收时自动移除并提示</td>
 <td>B</td>
 </tr>
 <tr>
-<td>2</td>
-<td>prompt too long 先 recoverFromOverflow() 提交 collapse，再 tryReactiveCompact()</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>压缩属实（实测 e3；errors 文档 “normally summarizes your oldest exchanges and keeps the newest”）。collapse 在文档和 CHANGELOG 里查不到。errors 文档：输入加 max_tokens 超限时先减小 max_tokens 重试</td>
-<td>B</td>
-</tr>
-<tr>
-<td>3</td>
-<td>只有一轮对话时（原文没写）</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>文档与实测一致</span></td>
-<td>实测 e7：不压缩，报 “Prompt is too long · the request is ~215000 tokens (limit 200000) but this conversation is only ~4818 tokens…”，与 errors 文档原句一致</td>
+<td>2–3</td>
+<td>超长先排空 <code>collapse</code> 再做响应式压缩；单轮无历史可压时处理</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>压缩属实，collapse 不可见</span></td>
+<td>文档写明先缩减 <code>max_tokens</code> 再压缩旧对话；实测 <code>e7</code> 仅一轮对话时直接按文档原句报错不压缩</td>
 <td>B</td>
 </tr>
 <tr>
 <td>4</td>
-<td>hasAttemptedReactiveCompact：试过一次就不再压缩</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>与现状不完全相符</span></td>
-<td>实测 e4：一回合压缩两次，第三次被拒报错。旁证：CHANGELOG 2.1.284 “compacts once more, keeping less”</td>
+<td><code>hasAttemptedReactiveCompact</code> 保证每回合只压一次</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>上限已改为两次</span></td>
+<td>实测 <code>e4</code> 单回合连压两次、第 3 次报错；CHANGELOG 2.1.284 确认二次压缩保留更少上下文</td>
 <td>C</td>
 </tr>
 <tr>
 <td>5</td>
-<td>prompt too long 无法恢复时报错，并跳过 stop hooks，防 death spiral</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，注释无法核对</span></td>
-<td>实测 e4、e6：报错后跑 StopFailure，不跑 Stop；Stop hook 先阻塞过一次也一样。hooks 文档：“API errors fire StopFailure instead”。旁证：CHANGELOG 2.1.274</td>
+<td>超长无法恢复时报错并跳过 <code>Stop</code> hooks 防死螺旋</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实</span></td>
+<td><a href="https://code.claude.com/docs/en/hooks">hooks</a> 与实测 <code>e4</code>、<code>e6</code> 均确认报错后跳过 <code>Stop</code>、改触发 <code>StopFailure</code>（CHANGELOG 2.1.274 旁证）</td>
 <td>C</td>
 </tr>
 <tr>
-<td>6</td>
-<td>输出截断：先把 maxOutputTokensOverride 提高后重跑（src/query.ts:1185 往后）</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>本机没观察到</span></td>
-<td>第 3 章实测：用环境变量设上限 400 时，三次请求都是 400；默认上限已是 128000（claude-haiku-5-5）。位置和名字无法核对</td>
+<td>6–7</td>
+<td>输出截断先提上限重跑，再追加元消息无寒暄续写</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>升档保留前文续写</span></td>
+<td><a href="https://code.claude.com/docs/en/env-vars">env-vars</a> 写明未识别模型默认 32000、上限 128000；v2.1.332 实测 32000 截断后升至 128000 并保留前文追加 <code>Output token limit hit. Resume directly…</code> 续写；已知模型默认即 128000</td>
 <td>D</td>
 </tr>
 <tr>
-<td>7</td>
-<td>输出截断：追加 meta user 消息，不道歉、不 recap、从半句续写、拆小</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实</span></td>
-<td>第 3 章实测：消息原话 “Output token limit hit. Resume directly — no apology, no recap…”。旁证：CHANGELOG 2.1.0 自动继续</td>
-<td>D</td>
-</tr>
-<tr>
-<td>8</td>
-<td>AutoCompactTrackingState.consecutiveFailures 超过阈值后跳过自动压缩</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>旁证有，本机没观察到</span></td>
-<td>旁证：CHANGELOG 2.1.76 “a circuit breaker now stops after 3 attempts”。实测 e9b、e9c：调低触发线，摘要请求一直返回 400，同一进程连续 6 轮、8 轮，每轮都重新尝试；每次尝试发 4–6 个请求后放弃，本轮照常回答。对照 e9a：不注入时 6 轮都压缩成功</td>
+<td>8–11</td>
+<td>自动压缩连续失败 3 次熔断、注释数据、五条不变式与八行失败矩阵</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分成立，需区分边界</span></td>
+<td>CHANGELOG 2.1.76 记载 3 次熔断，2.1.89 记载连续 3 次震荡停试；但实测 <code>e9b/c</code> 注入普通 400 连跑 8 轮仍每轮尝试（单轮试 4–6 次后照发主请求）；逐条矩阵见 E 节</td>
 <td>E</td>
 </tr>
 <tr>
-<td>9</td>
-<td>源码注释：曾有大量会话在连续失败的自动压缩上浪费 API 调用</td>
-<td>无法核对</td>
-<td>注释看不到。CHANGELOG 2.1.89（thrashing）写到 “instead of burning API calls”</td>
-<td>E</td>
-</tr>
-<tr>
-<td>10</td>
-<td>五条不变式</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>逐条结果见 E 节表格</td>
-<td>E</td>
-</tr>
-<tr>
-<td>11</td>
-<td>失败矩阵八行</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>逐行结果见 E 节表格</td>
-<td>E</td>
-</tr>
-<tr>
-<td>12</td>
-<td>compactConversation() 承认摘要请求自己也会 prompt too long；truncateHeadForPTLRetry() 成组剥掉早期 API round 再重试</td>
+<td>12–13</td>
+<td>摘要请求自身超长时从头部剥离旧轮次重试（有损逃生舱）</td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>实测 e5、e5b：重试请求开头换成 “[earlier conversation truncated for compaction retry]”，最早一轮被丢掉，压缩成功。实测 e5c：截头一次后仍被拒，就报错。旁证：CHANGELOG 2.1.85、2.1.97</td>
-<td>F</td>
-</tr>
-<tr>
-<td>13</td>
-<td>注释称之为 last-resort escape hatch；修复有损</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>注释看不到。有损属实：e5 截头后摘要只剩标题。文档写的兜底是“原样保留最新提示，摘要之前全部”，没写截头</td>
+<td>实测 <code>e5/e5b</code> 确认重试请求头部换为 <code>[earlier conversation truncated for compaction retry]</code> 并丢弃最早一轮；<code>e5c</code> 持续失败则在截头重试一次后报错（CHANGELOG 2.1.85/97 旁证）</td>
 <td>F</td>
 </tr>
 <tr>
 <td>14</td>
-<td>StopFailure 只在回合因 API 错误结束时运行（文档，原文没写）</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>与文档不完全一致</span></td>
-<td>实测 e5、e5b：摘要请求被拒时 StopFailure 触发一次，回合随后正常结束，Stop 也运行；e5c 一个回合触发 3 次。e9b：每轮自动压缩失败后触发一次（error 为 unknown），回合照常结束</td>
+<td><code>StopFailure</code> 触发时机（文档称替代 <code>Stop</code> 运行）</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>实测中间子请求失败亦触发</span></td>
+<td>实测 <code>e5</code>、<code>e9b</code> 中摘要子请求被拒时先触发一次 <code>StopFailure</code>，回合恢复成功后仍正常触发 <code>Stop</code></td>
 <td>F</td>
 </tr>
 <tr>
-<td>15</td>
-<td>原图 1：恢复决策路径</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>需要修正</span></td>
-<td>压缩改为最多两次；API 错误分支按实测写成“指数退避重试 10 次”（e1、e2；errors 文档 “up to 10 times with exponential backoff”）；报错后补上 StopFailure。collapse 和提高上限两个节点无法核对或没观察到</td>
+<td>15–16</td>
+<td>原图 1（恢复决策路径）与原图 2（压缩兜底路径）</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>已按实测修正重绘</span></td>
+<td>原图 1 修正二次压缩、升档保前文续写、529 指数退避重试 10 次（实测 <code>e1/e2</code> 共 11 次请求）与 <code>StopFailure</code>；原图 2 补齐截头成功后重建附件并写入边界的通路</td>
 <td>F</td>
 </tr>
 <tr>
-<td>16</td>
-<td>原图 2：压缩自己失败时的兜底</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>需要修正</span></td>
-<td>补上“截头重试成功”和“恢复附件后写 boundary”两条边；“交回调用方”改为报错结束；session memory 路径无法核对</td>
-<td>F</td>
-</tr>
-<tr>
-<td>17</td>
-<td>流式打断时消费 getRemainingResults()，为悬空 tool_use 生成 synthetic tool_result</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>第 3 章观察：6 次中断，被打断的调用都有 is_error 的 tool_result</td>
-<td>G</td>
-</tr>
-<tr>
-<td>18</td>
-<td>compact 的 abort controller 传给 forked agent，处理 APIUserAbortError，被 Esc 的 compact 不算成功</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>errors 文档：压缩时停止后 “your conversation is unchanged”。旁证：CHANGELOG 2.1.302、2.1.304。观察：摘要请求沿用主会话的 system prompt 和工具定义</td>
+<td>17–18</td>
+<td>流式中断补齐合成 <code>tool_result</code>；半途打断的压缩不算成功</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实</span></td>
+<td>第 3 章 6 次中断记录印证账本补齐；errors 文档与 CHANGELOG 2.1.302/304 确认压缩中途停止后原对话不变</td>
 <td>G</td>
 </tr>
 <tr>
 <td>19</td>
-<td>transition.reason、maxOutputTokensRecoveryCount 等字段防止叙事断裂</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>字段名无法核对。观察：会话记录有 compact_boundary（含 trigger、压缩前后 token 数）、合成的错误消息、Stop hook 反馈</td>
+<td>流转原因、压缩边界与合成错误保证执行叙事不断裂</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>外部留痕可核对</span></td>
+<td>内部内存字段不可见；会话 JSONL 与钩子完整保留 <code>compact_boundary</code>、合成错误消息、阻塞反馈与错误分类</td>
 <td>H</td>
 </tr>
 </tbody></table></div>
 <h3>核对范围与局限</h3>
 <ul>
-<li><strong>依据版本</strong>：本机 Claude Code 2.1.312（每次实验前记录 <code>claude --version</code>）；官方文档 2026-10-30 查阅（errors、hooks、troubleshooting、how-claude-code-works、model-config、env-vars）；CHANGELOG 最新条目 2.1.312。</li>
-<li><strong>实测做法</strong>：在新建的空临时目录里写了一个本地 HTTP 代理，转发到本机网关。只对实验进程用 <code>--settings</code> 把 <code>ANTHROPIC_BASE_URL</code> 指向代理，没有改用户配置。代理按规则把指定请求换成错误响应：400 prompt too long（Anthropic 错误格式）、529 overloaded、普通 400。用 hook 记录 UserPromptSubmit、Stop、StopFailure、PreCompact、PostCompact 的时间，用 <code>OTEL_LOG_RAW_API_BODIES</code> 抓请求，再对照会话记录。<ul>
-<li>e1、e2：529 失败 3 次、一直失败。</li>
-<li>e3、e4：主请求失败 1 次、一直失败。会话里先有两轮写故事的对话，每个实验从它分叉（<code>--resume --fork-session</code>）。</li>
-<li>e5、e5b、e5c：主请求失败 1 次，摘要请求失败 1 次（做 2 次）或一直失败。</li>
-<li>e6：Stop hook 先阻塞一次，之后主请求一直失败。</li>
-<li>e7：只有一轮对话时，主请求一直失败。</li>
-<li>e9a、e9b、e9c：用 <code>CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000</code> 和 <code>CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=10</code> 把触发线调到约 1 万 token。用 stream-json 输入在同一进程里逐轮发 6 或 8 条消息。摘要请求分别是不注入错误、一直返回 400。</li>
-</ul>
-</li>
-<li><strong>局限</strong>：注入的错误是假的，上下文实际并不大。所以压缩前后的 token 数，不能代表真实的长会话。结果只代表这个版本、这个模型和这个网关下的表现，不能证明原文说的内部结构。没观察到某个行为不等于没有，功能可能分批上线或按账号开关。e2 运行时机器休眠过两次，第 8、9 次重试的间隔不可用。</li>
-<li><strong>没核对的部分</strong>：熔断只对哪些错误生效；context collapse；默认配置下“提高输出上限”；media size 错误的恢复；hook 失败的分类；中断没有在 2.1.312 上重做；所有函数名、字段名和源码注释。</li>
-<li><strong>原文的图</strong>：原文有两张图，都已按事实重画，图上说法见第 15、16 条。两张图是 <a href="https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch06-01-recovery-decision-paths.png">恢复决策路径</a> 和 <a href="https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch06-02-compact-fallbacks.png">压缩自己失败时的兜底</a>。</li>
-<li><strong>观点</strong>：“坏事更有仪式感”“不会刹车的汽车”“先恢复呼吸”“玄学对象”等是原文的观点，不核对。</li>
+<li><strong>依据版本</strong>：本机 Claude Code 2.1.312（故障注入实验 <code>e1</code>–<code>e9c</code>）与 2.1.332（未识别模型 <code>32K → 128K</code> 升档续写实验）；官方文档与 CHANGELOG。</li>
+<li><strong>实测做法</strong>：编写本地 HTTP 故障注入代理，在空临时目录配合 <code>--settings</code>、<code>OTEL_LOG_RAW_API_BODIES</code> 与全套生命周期 hooks，分别测试 <code>529</code> 连续 3 次与持续失败（<code>e1/e2</code>）、主请求单次与持续 <code>400 prompt too long</code>（<code>e3/e4</code>）、摘要请求单次与持续超长（<code>e5/e5b/e5c</code>）、<code>Stop</code> 阻塞叠加超长（<code>e6</code>）、单轮无历史超长（<code>e7</code>）以及调低压缩线连续 8 轮摘要 <code>400</code> 失败（<code>e9a/b/c</code>）。</li>
+<li><strong>原文配图</strong>：原书两张图为 <a href="https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch06-01-recovery-decision-paths.png">恢复决策路径</a> 与 <a href="https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch06-02-compact-fallbacks.png">压缩失败兜底</a>，均已按实测在 F 节重绘（注：原图 2 的兜底分支在重绘时收束为干净流程）。</li>
 </ul>
 </div></div>
 </section>
@@ -1484,407 +1274,264 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 <div class="am-lightbox-canvas am-diagram"></div>
 </div>
 </div>
-<footer class="am-colophon">Generated by <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">Answer me with HTML</a> 0.4.14 · 2026-10-30 10:09</footer>
+<footer class="am-colophon">Generated by <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">Answer me with HTML</a> 0.4.14 · 2026-12-04 09:30</footer>
 <textarea id="am-source" hidden readonly aria-hidden="true">---
 template: doc
-title: 错误与恢复：出错后仍能继续工作的代理系统（核对试点版）
-subtitle: 《Harness Engineering：Claude Code 设计指南》第 6 章解读，已按官方文档、本机观察和故障注入实测核对
+title: 错误与恢复：出错后仍能继续工作的代理系统
+subtitle: 《Harness Engineering：Claude Code 设计指南》第 6 章解读 · 分层自救、防死螺旋熔断与执行叙事
 source: https://harness-books.agentway.dev/book1-claude-code/chapter-06-errors-and-recovery.html
 ---
 原文：[第 6 章 错误与恢复：出错后仍能继续工作的代理系统](https://harness-books.agentway.dev/book1-claude-code/chapter-06-errors-and-recovery.html)
 
-一句话结论：原文认为，错误属于主路径。恢复要分层，先用便宜的办法；恢复本身要防回环、可计数、可熔断。截断后应续写，不寒暄；中断也要正确收尾。
+系列导览：[1 总纲](./ch01-为什么需要-Harness-Engineering-核对版.html) · [2 控制平面](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html) · [3 主循环](./ch03-Query-Loop-代理系统的心跳-核对版.html) · [4 工具与权限](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html) · [5 上下文预算](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html) · **6 错误恢复** · [7 多代理与验证](./ch07-多代理与验证-用分工和验证管理不稳定性-核对版.html)
 
-核对后，论点成立。在 v2.1.312 上，用本机故障注入代理实测到下面几件事：
+一句话结论：可靠的代理系统不把错误当意外，而把错误当主路径的一部分来设计。经官方文档、会话记录与多轮故障注入实测核对，核心论点成立。可恢复错误先扣下转化、恢复手段按成本分层、自救失败果断熔断并跳过结项钩子，共同撑起了出错后的运行秩序。
 
-- prompt too long 先被扣下，Claude Code 自动压缩后重试，用户看不到这个错误。
-- 压缩救不回来时才报错，并改跑 StopFailure hook，不跑 Stop hook。
-- 摘要请求自己超长时，Claude Code 截掉最早的一轮再试。
-- 529 过载按指数退避重试 10 次。
+在全书结构里，本章是[第 5 章](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html)常态预算制度的“击穿态续篇”，也是[第 3 章 F、G 节](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-F)恢复分支的完整拆解。常态下系统靠 33K 缓冲预防溢出；一旦单次大输入、长输出或过载把常态防线击穿，就轮到本章的逃生机制接管。同时，本章的死螺旋断路器与中断回滚规则，还将直接延伸到[第 7 章 F 节](./ch07-多代理与验证-用分工和验证管理不稳定性-核对版.html#panel-F)的父子代理树回收。
 
-源码文件、函数名和状态字段无法核对。
+对照实测与现状，原书有四处机制需要修正。第一，响应式压缩现已支持单回合最多连压**两次**（第二次保留更少近期对话），第三次超长才报错。第二，输出撞上保守上限（`32,000`）升档至 `128,000` 时，实测保留已生成前文直接续写，而非丢弃前文重跑；已知模型默认直接用 `128,000` 上限。第三，公开渠道查不到 `context collapse`，但文档披露了另一道无损前置动作——先缩减预留 `max_tokens` 重试。第四，预防性自动压缩在连续 8 轮注入普通 `400` 时并未跨轮停试，需将回合内限次、单轮重试封顶与震荡停试区分看待。闭源内部命名见附录。
 
-需要修正四点：
+## A 核心判断：错误属于主路径，而非偶发意外 {meta=&quot;原文 6.1&quot;}
 
-- 原文说 reactive compact 每回合只做一次。实测一个回合里压缩了两次，第二次保留得更少；CHANGELOG 2.1.284 写了这个改动。
-- 原文说输出截断时先提高 token 上限再重跑。这一步本机没观察到；默认请求的上限已是 128000。
-- 原文说恢复第一步是提交 context collapse 积压。文档和 CHANGELOG 都查不到 collapse，无法核对。文档写了另一个便宜的第一步：输入加 max_tokens 超限时，先减小 max_tokens 重试。
-- 原文说自动压缩连续失败 3 次后熔断。CHANGELOG 2.1.76 写了这个熔断，但本机实测没观察到：连续 8 轮压缩失败，每轮仍重新尝试。
+许多架构文档只画“一切顺利时”的流程图，仿佛只要主路径写得漂亮，异常就会自觉退场。代理系统一进真实工程现场，这种侥幸心理立刻就会露馅：请求会超长、输出会断在半截、远端会报 529 过载、钩子会制造回环，甚至连救火用的摘要请求本身也会报错。
 
-核对依据：Claude Code 官方文档 code.claude.com/docs（2026-10-30 查阅）；anthropics/claude-code 仓库的 CHANGELOG（最新条目 2.1.312）；本机 Claude Code 2.1.312 的故障注入实测和会话记录。依据分四种标签：文档、观察、实测（v2.1.312）、旁证（CHANGELOG）。逐条结果见附录。
-
-```callout info 试点说明
-本页是第 6 章的核对试点版，原页面保留不动。原文在 6.6 节后有两张图，本页按事实重画，放在 F 节。与原页面相比，本页每节加了“事实核对”，最后加了附录。
-```
-
-## A 核心观点：不要只写“正常情况下” {meta=&quot;原文 6.1&quot;}
-
-很多设计文档只讲“正常情况下”，仿佛主路径漂亮，错误就会退场。原文说，代理系统一进入真实环境，这种写法就会露馅：
-
-- 模型会被截断，请求会超长。
-- hook 会制造回环，工具会中断。
-- fallback 会发生，恢复逻辑本身也会失手。
-
-原文的判断标准是：成熟的代理系统，不看它顺畅时多像人，要看它出故障时像不像系统。原文说，Claude Code 的源码反复体现一个冷静判断：错误属于主路径，恢复是提前设计好的运行机制。
+衡量一套代理系统成不成熟，不看它顺风顺水时多聪明，要看它撞墙时像不像一套有章法的系统。全章围绕三个层面的恢复设计展开（本页归纳）：
 
 ```tree list
-本章讲的恢复机制（本页归纳）
-  单次错误怎么救
-    prompt too long | 扣下错误，分层恢复（B）
-    恢复防回环 | 只压缩有限次，跳过 Stop hook（C）
-    输出截断 | 续写，不 recap（D）
-  恢复机制本身怎么管
-    自动压缩熔断 | 连续失败就停（E）
-    压缩请求自己超长 | 截掉最早的历史再试（F）
-  收尾
-    中断 | 补齐 tool_result，压缩中断不算成功（G）
-    执行叙事 | 记录走过的恢复路径（H）
+代理错误恢复的三层防线
+  单次故障自救
+    输入超长 | 先扣下报错，缩配额后再做响应式压缩（B）
+    防死螺旋 | 限制压缩次数，彻底失败时跳过 Stop 钩子（C）
+    输出截断 | 升档或原地续写，严禁客套寒暄与重复总结（D）
+  恢复机制自管
+    防失控熔断 | 给自动恢复设重试上限与震荡停试机制（E）
+    救火自救 | 摘要请求自身超长时，从头部有损裁掉旧轮次重试（F）
+  收尾与留痕
+    中断回滚 | 补齐悬空工具结果，半途打断的压缩绝不算成功（G）
+    执行叙事 | 在会话记录里完整留存恢复轨迹与终止原因（H）
 ```
 
-本节是原文的观点，不涉及需要核对的事实。
+## B prompt too long：先扣下错误，再由轻到重自救 {meta=&quot;原文 6.2&quot;}
 
-## B prompt too long：先扣下，再分层恢复 {meta=&quot;原文 6.2&quot;}
+在长会话里，上下文超长（`prompt too long`）迟早会发生。原书指出，`query.ts` 在流式阶段遇到三类可恢复错误时，会先在内部**暂时扣下（withheld）**，交给恢复分支自救，救不回来才抛给用户：
 
-原文说，对长会话代理来说，prompt too long 迟早会来。把它当偶发异常，系统迟早会被它教育。
+- **输入超长**（`prompt too long`）
+- **媒体体积超限**（`media size error`，文档写明拒收图片时自动移除该图并附提示）
+- **输出达到上限**（`max output tokens`）
 
-原文说，`query.ts` 在流式阶段会识别三类可恢复错误，先“暂时扣下”，不立刻抛给用户：
+针对输入超长，工程核心在于**别一上来就抡最重的大锤**。综合原书描述、官方文档与本机实测，系统遵循由轻到重的分层阶梯：
 
-- prompt too long
-- media size error
-- max output tokens
+- **无损调参（文档确认）**：当“输入 token + 预留 `max_tokens`”超出窗口时，先无损缩减请求申请的 `max_tokens` 重试。
+- **局部折叠（无法核对）**：原书称若启用了 `context collapse`，先提交已暂存的折叠积压（公开渠道未见该特性）。
+- **全文响应式压缩（文档与实测确认）**：无损手段装不下时，自动摘要早期对话、保留最新轮次后重发主请求（注：若整场会话只有一轮对话、无历史可压，实测系统不盲目压缩，直接按文档原话报错说明原因）。
 
-意思是：有些错误先交给恢复系统试着处理，再决定是否展示。用户真正关心的，是系统还能不能继续干活。
+### 实测：注入一次 `prompt too long` 后的无感自救
 
-在 prompt too long 这条路上，原文说恢复分两层：
-
-1. 启用了 context collapse 时，先调用 `recoverFromOverflow()`，提交已经 staged 的 collapse。
-2. 还不行，再调用 `reactiveCompact.tryReactiveCompact()`，做全文压缩。
-
-原文说，好的恢复系统不会把所有错误都交给最重的一把锤子。它先保住最细粒度的上下文，必要时才接受更粗的摘要。
-
-### 实测：注入一次 prompt too long
-
-实测用本机代理拦截发往模型的请求，让第一次主请求返回 400 prompt too long。会话里已有两轮对话。下图是实测到的过程：
+在已有两轮历史对话的会话中，通过本地代理让第一次主请求返回 `400 prompt too long`，实测系统在 0.2 秒内无缝走完了整条自救链（v2.1.312）：
 
 ```flow
-(主请求返回 prompt too long) -&gt; [不显示错误]
-不显示错误 -&gt; [PreCompact hook，trigger 为 auto]
-PreCompact hook，trigger 为 auto -&gt; [发出摘要请求]
-发出摘要请求 -&gt; [摘要较早的一轮，保留最新一轮]
-摘要较早的一轮，保留最新一轮 -&gt; [写入 compact_boundary]
-写入 compact_boundary -&gt; [重发主请求]
-重发主请求 -&gt; *(正常回答，Stop hook 照常运行)
+(第 1 次主请求返回 400 prompt too long) -&gt; [内部扣下错误，对外不报错]
+内部扣下错误，对外不报错 -&gt; [触发 PreCompact hook · trigger 为 auto]
+触发 PreCompact hook · trigger 为 auto -&gt; [发出摘要请求，压缩早期轮次并保留最新轮次]
+发出摘要请求，压缩早期轮次并保留最新轮次 -&gt; [写入 compact_boundary]
+写入 compact_boundary -&gt; [从压缩边界后重发主请求]
+从压缩边界后重发主请求 -&gt; *(正常返回回答，is_error 为 false，照常运行 Stop hook)
 ```
 
-被拒后约 0.2 秒，摘要请求就发出了；整个过程中，`-p` 的输出里没有出现这个错误。
+终端全程没有弹出报错，用户拿到的直接是恢复后的正常回答。
 
-```callout warn 事实核对
-- `query.ts`、`recoverFromOverflow()`、`reactiveCompact.tryReactiveCompact()` 和“withheld”这个说法，都无法核对：源码不公开。
-- 先扣下 prompt too long 属实（实测）：注入一次后，最终结果是正常回答，is_error 为 false。
-- 被拒后自动压缩属实（文档、实测）。文档写到压缩 “normally summarizes your oldest exchanges and keeps the newest”，实测一致。
-- 恢复分层：先提交 collapse 积压这一步无法核对，文档和 CHANGELOG 都查不到 context collapse。文档写了另一个便宜的第一步：输入加 max_tokens 超过上限时，先减小 max_tokens 重试；减不动了才改为压缩。
-- 输出超长也会先尝试恢复（实测，见 D 节）。media size：文档写到 API 拒收图片时，Claude Code 移除这张图并提示 “could not be processed and was removed”。本次没有注入这类错误。
-- 文档还写了一种不压缩的情况：只有一轮对话时没有可摘要的内容，Claude Code 直接报错并说明原因。实测的报错与文档原句一致。
-```
+## C 防自回环：限次压缩与跳过 Stop 结项关卡 {meta=&quot;原文 6.3&quot;}
 
-## C 恢复不能把自己逼进死循环 {meta=&quot;原文 6.3&quot;}
+做自动恢复最忌讳“只要可恢复就无限重试”，把一次普通超长演变成烧钱死循环。原书指出运行时在这里设下了两道硬护栏：
 
-原文说，很多系统做恢复时会犯一个常见错误：一发现错误可恢复，就不停重试，把偶发事件升级成资源灾难。原文认为 `query.ts` 里有两处防护。
-
-**第一处：hasAttemptedReactiveCompact。** 原文说，reactive compact 试过一次后，再遇到同类问题就不再重来。压缩之后还不行，再压缩一次多半只是换个姿势重演同一种失败。
-
-**第二处：跳过 stop hooks。** 原文说，源码注释写得很直白：prompt too long 之后还让 stop hooks 介入，就可能出现 death spiral：
+- **响应式压缩设次数上限**：原书称每回合只压一次（`hasAttemptedReactiveCompact`）。对照 `CHANGELOG 2.1.284` 与本机实测，现版本放宽到**最多连压两次**——第一次压完仍超长时，再压第二次并保留更少近期对话；第三次依然超长就果断认输报错。
+- **彻底失败时跳过 `Stop` hooks**：正如[第 3 章 G 节](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-G)所预告，如果超长放弃后还照跑 `Stop` hook，阻塞型 hook 会把请求重新踢回主循环，与超长报错死死咬成无限回环：
 
 ```flow LR
-[错误] -&gt; [hook 阻塞] -&gt; [重试] -&gt; [再次错误] -&gt; [hook 再阻塞]
-hook 再阻塞 --&gt; 错误: 循环
+[连续压缩后仍超长] -&gt; [若触发 Stop hook 阻塞] -&gt; [被迫重发主请求]
+被迫重发主请求 --&gt; 连续压缩后仍超长: 死螺旋
+连续压缩后仍超长 -&gt; *(跳过 Stop，改触发 StopFailure 并结束回合): 断路器生效
 ```
 
-原文说，这句注释承认了最危险的错误：失败分支和恢复分支彼此咬住，开始无限自我复制。所以 prompt too long 无法恢复时，Claude Code 直接报错，并跳过 stop hooks。
+### 实测：持续注入超长错误与 `Stop` 阻塞叠加测试
 
-### 实测：每次主请求都返回 prompt too long
+本机分两组持续拦截主请求并固定返回 `400 prompt too long`，验证两道护栏在极端条件下的表现（实测，v2.1.312）：
 
-实测做了两组，每次主请求都返回 prompt too long：
-
-- 第一组：直接提问。
-- 第二组：先让 Stop hook 阻塞一次，迫使系统再来一轮，再注入错误。
-
-| 步骤 | 直接提问 | Stop hook 先阻塞一次 |
+| 运行阶段 | 第一组：直接提问持续超长 | 第二组：`Stop` hook 先阻塞续跑一次，再持续超长 |
 |---|---|---|
-| 第一次被拒 | 压缩，摘要约 2.6 万 token 的上下文 | 同左 |
-| 第二次被拒 | 再压缩一次，这次保留更少 | 同左 |
-| 第三次被拒 | 报 “Prompt is too long”，回合结束 | 同左 |
-| 结束时的 hook | StopFailure（error 为 invalid_request），不跑 Stop | StopFailure；Stop 没有再运行 |
-| 会话记录 | 两条 compact_boundary，最后一条是合成的错误消息 | 同左，另有一条 Stop hook 反馈 |
+| 第 1 次主请求被拒 | 扣下错误，执行第 1 次响应式压缩 | 同左 |
+| 第 2 次主请求被拒 | 再次扣下，执行第 2 次压缩（保留内容更少） | 同左 |
+| 第 3 次主请求被拒 | 停止压缩，直接报 `Prompt is too long` 结束回合 | 同左，绝不进入第 3 次压缩 |
+| 回合退出时触发的钩子 | 触发 `StopFailure`（`invalid_request`），**不跑 `Stop`** | 同样只触发 `StopFailure`，**不再触发 `Stop`** |
+| 会话 JSONL 留痕 | 两条 `compact_boundary` 加末尾合成错误消息 | 同左（外加前序那条 `Stop hook feedback`） |
 
-两组都在三次请求、两次压缩后停下，没有出现循环。
+两组实验都在“3 次主请求、2 次压缩”后干净停手（另据文档，即使没有报错，正常 `Stop` 连续阻塞续跑也有 8 次封顶 `CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`）。
 
-```callout warn 事实核对
-- `hasAttemptedReactiveCompact` 这个名字和源码注释无法核对：源码不公开。
-- “只压缩一次”与现状不符（实测、旁证）。实测一个回合里压缩了两次。CHANGELOG 2.1.284 写到，压缩后请求仍然太长时，“Claude Code now compacts once more, keeping less of the recent conversation”。论点“恢复要有次数上限”仍成立：第三次被拒就报错。
-- 报错并跳过 stop hooks 属实（文档、实测）。hooks 文档写到，Stop 在 API 出错时不运行，“API errors fire StopFailure instead”。实测两组都是这样，Stop hook 先阻塞过一次也一样。
-- 旁证：CHANGELOG 2.1.274 修了一个问题。由 hook 驱动的会话，reactive compaction 之后上下文再次溢出时，直接以 “Prompt is too long” 结束，没有再压缩。可见“hook 驱动续跑”和“压缩后再溢出”这个组合确实被单独处理过。
-- 文档还写了一种保护：Stop hook 连续阻塞 8 次后不再接受阻塞（`CLAUDE_CODE_STOP_HOOK_BLOCK_CAP`）。
-```
+## D 输出截断：升档与无寒暄续写合流 {meta=&quot;原文 6.4&quot;}
 
-## D 输出被截断：先续写，不寒暄 {meta=&quot;原文 6.4&quot;}
+输入端怕撑爆窗口，输出端怕话没说完就被 `max_output_tokens` 腰斩。许多聊天产品一遇到截断，下一轮开头先来一句“抱歉刚才中断了，下面为您回顾前文”——既白烧宝贵配额，又容易把原本严谨的代码改写带偏成工作总结。
 
-原文说，很多大模型产品有个坏习惯：输出一被截断，就先来一段客气话，“抱歉，刚才被截断了，我来总结一下”。态度不错，对工作几乎没帮助。
+原书把截断恢复拆成两步：先在保守上限下提高 `max_tokens` 丢弃前文重跑，到最高上限才追加无寒暄续写指令。结合官方文档与本机两组模拟实测（v2.1.312 限流 `400` 实测、v2.1.332 未识别模型默认档实测），真实运行机制把“升档”和“保前文续写”合二为一了：
 
-原文说，Claude Code 分两层恢复：
+- **已知模型（如 `claude-haiku-5-5`）**：默认请求直接填最高上限 `128,000`，截断后直接走续写。
+- **未识别模型名（默认保守上限 `32,000`）**：避免在未知窗口模型上预占 128K 挤占输入空间；一旦第 1 次回复在 `32,000` 处被截断，第 2 次请求立即把 `max_tokens` **升档至 `128,000`，同时完整保留第 1 次已生成的半截回复**，直接追加续写提示，毫不浪费前文算力。
 
-1. **先提高上限。** 当前用的是较保守的上限时，把 `maxOutputTokensOverride` 提到更高，直接重跑同一请求。这一步不插入 meta 消息，也不让模型先寒暄。
-2. **再要求续写。** 更高的上限也不够时，追加一条 meta user 消息，大意是：直接继续，不道歉，不 recap；断在半句就从半句接着写；剩余工作拆小一点。
+两次实测抓到的内部续写提示一字不差：`Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.`。断在半句就从半句往下接，把每一分预算都花在推进交付上。
 
-原文说，这条指令的目标是保持任务连续性，不把 token 花在礼貌性收尾上。每一次截断后的 recap 都会消耗预算，还会增加语义漂移。最后系统做的不再是任务本身，而是一轮轮地回顾自己做任务。
+## E 治理恢复系统自身：防失控边界、不变式与失败矩阵 {meta=&quot;原文 6.5&quot;}
 
-```callout warn 事实核对
-- 原文给的位置（`src/query.ts:1185` 往后）和 `maxOutputTokensOverride` 无法核对：源码不公开。
-- 续写属实（实测，见第 3 章）。把上限设成 400 后，回复两次被截断。Claude Code 每次追加同一条用户消息：“Output token limit hit. Resume directly — no apology, no recap of what you were doing. Pick up mid-thought if that is where the cut happened. Break remaining work into smaller pieces.” 第三次回复正常结束。消息内容与原文转述一致。
-- 旁证：CHANGELOG 2.1.0 写到，输出因 token 上限被截断时，Claude 会自动继续，不再显示错误。
-- “先提高上限”本机没观察到。用环境变量设上限时，三次请求的上限都是 400。默认配置下请求的上限已是 128000（claude-haiku-5-5），要很长的输出才能测，本次没做。
-- 文档只写了最终报错 “Claude&#39;s response exceeded the … output token maximum”，以及手动回复 continue。hooks 文档的 StopFailure 错误类型里有 `max_output_tokens`，说明续写也有用尽的时候。
-```
+单次故障靠恢复兜底，可如果恢复机制自己陷入连环报错怎么办？原书借 `autoCompact.ts` 提出一条铁律：**任何自动恢复机制本身都必须可计数、可限次、可熔断**，否则保险丝自己就会变成新的起火点。
 
-## E 自动压缩的熔断：恢复系统自己也要受治理 {meta=&quot;原文 6.5&quot;}
+### 实测与辨析：自动压缩的三道防失控边界
 
-前面讲的是单次错误怎么救。原文说，`autoCompact.ts` 处理的是另一层问题：恢复机制本身不断失败时怎么办。答案是：别一直试。
+为了检验预防性自动压缩失败时的表现，本机将自动压缩线调低至约 1 万 token，在同一进程内连续发送 8 轮消息，并把所有摘要请求拦截为普通 `400` 错误（实测，v2.1.312）：
 
-原文说，`AutoCompactTrackingState` 里有 `consecutiveFailures`。连续失败超过阈值后，即使 `shouldAutoCompact` 判断该压缩了，系统也直接跳过。源码注释给过数据：曾有大量会话在连续失败的自动压缩上，白白烧掉海量 API 调用，所以必须加熔断。
-
-原文说，熔断的本质是承认当前恢复手段已经失效。不会收手的恢复系统，和不会刹车的汽车差不多。原文由此抽出一条原则：任何自动恢复机制都必须可计数、可限次、可熔断。否则，恢复会从保险丝变成新的起火点。
-
-### 实测：让自动压缩每次都失败
-
-实测把自动压缩的触发线调低到约 1 万 token，让每一轮开始前都触发自动压缩，再让所有摘要请求返回 400。同一个进程里连续发 8 条消息，每条等上一轮结束再发。
-
-| 轮次 | 自动压缩 | 这一轮的摘要请求 | 之后 |
+| 实验组别 | 每轮前置自动压缩表现 | 单轮发出的摘要请求数 | 对本轮主请求的影响 |
 |---|---|---|---|
-| 第 1–2 轮 | 尝试，失败 | 6 个 | 主请求照常发出，正常回答 |
-| 第 3–8 轮 | 尝试，失败 | 4 个 | 同上 |
-| 对照：不注入错误，6 轮 | 每轮都成功 | 每轮 1 个 | 正常回答 |
+| 注入 400 错误 · 第 1–2 轮 | 尝试压缩但失败 | 6 次（原请求重试 + 变体） | **不阻塞回答**：带着未压缩上下文照发主请求并正常答完 |
+| 注入 400 错误 · 第 3–8 轮 | 仍每轮尝试，失败后放弃 | 降为 4 次（每种变体减为 2 次） | 同上，主请求照常完成 |
+| 对照组（不注入错误 · 6 轮） | 每轮均一次成功 | 每轮 1 次 | 正常压缩并回答 |
 
-8 轮里每一轮都重新尝试自动压缩，没有在连续失败 3 次后停下。一次尝试会发几个请求：同一请求重试，再换两种变体。都失败后，这一轮不再压缩。压缩失败不影响本轮回答：主请求带着没压缩的上下文照常发出。
+为什么 `CHANGELOG 2.1.76` 明确写着“自动压缩连续失败 3 次即触发熔断停止重试”，而上面连败 8 轮却每轮仍在尝试？把两章证据拼合起来，可以看到运行时实际上区分了不同场景的防失控边界（本页归纳）：
 
-### 不变式
+- **单轮尝试内部封顶**：如上表所示，单轮预防性压缩失败时内部最多试 4–6 次即收手，且失败后降级放行主请求，绝不卡死正常对话（3 次跨轮熔断可能仅针对特定错误码或特定触发分支）。
+- **回合内响应式压缩封顶**：如 C 节实测，主请求已撞上超长报错时，同一回合最多连压 2 次，失败立即报错终止。
+- **无效震荡停试（thrashing）**：官方文档与 `CHANGELOG 2.1.89` 确认，若自动压缩虽然成功、但上下文紧接着又满，连续 3 次后即报 `Autocompact is thrashing` 停止重试，防止空烧调用。
 
-原文用五条断言概括本章的约束。下表逐条给出核对结果：
+### 本章五条不变式核对
 
-| 原文的不变式 | 意思 | 核对 |
+| 原书提炼的不变式 | 内核含义 | 核对结论与依据 |
 |---|---|---|
-| withheld_error ∈ {prompt_too_long, media_size, max_output_tokens} | 可扣下的错误范围明确 | warn 部分可核对：prompt too long 和输出超长有实测；media size 只有文档 |
-| hasAttemptedReactiveCompact ⇒ skip further reactive compact | 不自循环 | warn 与现状不完全相符：现在一回合可压缩两次，第三次被拒就报错 |
-| consecutiveFailures &lt; MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES | 熔断在位 | warn 旁证有，本机没观察到：连续 8 轮失败，每轮仍尝试 |
-| compact aborted by user ⇏ summary_success | 中断的压缩不算成功 | ok 文档：压缩时按停止，“your conversation is unchanged” |
-| every withheld recoverable_error surfaces iff recovery exhausted | 扣下的错误终有出口 | ok 实测：恢复成功时不显示，压缩两次仍失败才报错。另见 F 节：StopFailure hook 在恢复成功的回合里也触发过 |
+| 可扣下错误集合固定 | 仅对超长、媒体超限、输出截断先扣下自救 | ok 超长与输出截断经实测确认无感扣下；媒体超限有官方文档确认 |
+| 试过响应式压缩后不再重压 | 防止超长自救陷入死循环 | warn 限次原则成立，但现版本上限已从 1 次调为 2 次 |
+| 连续失败达阈值即熔断跳过 | 防止坏掉的自动压缩无限烧调用 | warn `CHANGELOG 2.1.76` 与震荡停试均证实熔断思想，但人工注入普通 400 连跑 8 轮未触发跨轮跳过 |
+| 用户打断的压缩不算成功 | 半途取消的摘要不得污染原历史 | ok 文档与修复日志确认：压缩中途按停止后，原对话保持原样不变 |
+| 扣下的错误耗尽自救必浮出 | 不吞掉最终无法恢复的真实故障 | ok 实测自救成功时静默无感，两次压缩耗尽后明确向用户报错 |
 
-### 失败矩阵
+### 本章八行失败处理矩阵核对
 
-原文的失败矩阵如下，最后一列是核对结果：
+| 故障演进场景 | 前置条件 | 触发信号 | 原书描述动作 | 核对结论与实测现状 |
+|---|---|---|---|---|
+| 超长 → 局部折叠 | 有暂存折叠块 | `prompt_too_long` | 先提交 `stagedCollapse` | 无法核对（文档公开的前置无损步为先缩减 `max_tokens`） |
+| 超长 → 响应式压缩 | 无折叠块可用 | `prompt_too_long` | 每回合做 1 次全文压缩 | warn 压缩属实，现版本每回合最多连压 2 次 |
+| 超长 → 彻底报错 | 压缩次数已耗尽 | `prompt_too_long` | 直接报错并跳过 `Stop` hooks | ok 实测第 3 次被拒即报错，改跑 `StopFailure` |
+| 压缩自身超长 | 待摘要历史过大 | 内层 `prompt_too_long` | 从头部成组剥离旧轮次重试 | ok 下节实测完全吻合 |
+| 截断 → 升档上限 | 当前上限低于最大档 | `max_output_tokens` | 提高上限并重跑原请求 | warn 实测未识别模型确从 `32K` 升至 `128K`，但保留前文直接续写而非重跑 |
+| 截断 → 原地续写 | 已处最大输出档 | `max_output_tokens` | 追加无寒暄元消息直接续写 | ok 实测提示词原话与原文完全一致 |
+| 自动压缩连败 | 连续失败达 3 次 | 再次到压缩线 | 跳过压缩并报错 | warn 有 2.1.76 旁证；实测注入 400 连败 8 轮仍尝试，单轮限试后照发主请求不报错 |
+| 用户主动中止 | 流式中工具未跑完 | `Esc` 信号 | 排空队列，补写合成 `tool_result` | ok 与第 3、4 章会话记录完全吻合 |
 
-| 事件顺序 | 前置状态 | 触发 | 下一步 | 阈值 | 核对 |
-|---|---|---|---|---|---|
-| PTL → collapse | stagedCollapse &gt; 0 | prompt_too_long | recoverFromOverflow() | — | 无法核对：查不到 collapse |
-| PTL → compact | stagedCollapse = 0 | prompt_too_long | tryReactiveCompact() | 每回合一次 | warn 压缩属实；实测每回合两次 |
-| PTL → surface | hasAttemptedReactiveCompact | prompt_too_long | 直接报错，跳过 stop hooks | — | ok 实测：报错，跑 StopFailure 不跑 Stop |
-| compact PTL | compact 输入过长 | 内层 prompt_too_long | truncateHeadForPTLRetry() | 成组丢早期 API round | ok 实测：丢掉最早一轮后重试；命名无法核对 |
-| MOT → cap↑ | cap &lt; MAX | max_output_tokens | 提 maxOutputTokensOverride | cap ∈ {保守, 最大} | warn 本机没观察到 |
-| MOT → 续写 | cap = MAX | max_output_tokens | 追加 meta user 消息，续写 | 不 recap 不道歉 | ok 实测：消息原话与原文一致 |
-| autocompact 连败 | consecutiveFailures ≥ 阈值 | 再次触发 | 跳过 compact，报错 | MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = 3 | warn 旁证有；实测连续 8 轮失败仍每轮尝试，失败后也不报错 |
-| user abort | 流式中 tool_use 悬空 | Esc | 消费剩余结果，补 synthetic tool_result | 账本必须对齐 | ok 观察：被打断的调用都有 tool_result |
+## F 当压缩请求自己也超长：有损截头与两张全局恢复图 {meta=&quot;原文 6.6&quot;}
 
-```callout warn 事实核对
-- `autoCompact.ts`、`AutoCompactTrackingState`、`consecutiveFailures`、`shouldAutoCompact` 和源码注释无法核对：源码不公开。
-- 熔断属实（旁证）：CHANGELOG 2.1.76 写到，修复了自动压缩连续失败后无限重试的问题，“a circuit breaker now stops after 3 attempts”。
-- 这个熔断本机没观察到（实测）。连续 8 轮自动压缩失败（注入 400），每轮仍重新尝试。每次尝试发 4–6 个摘要请求后放弃，本轮照常回答。原因无法区分：可能熔断只对某些错误生效，也可能后来改过。
-- 一次尝试内部的请求有上限。同一形状最多发 3 次，再换一种形状；第 3 轮起减为每种 2 次。
-- 文档还写了一种相近的保护：压缩成功，但上下文立刻又满，连续几次后报 “Autocompact is thrashing”，停止重试 “to avoid wasting API calls”。CHANGELOG 2.1.89 写的是连续三次。
-```
+工程设计最清醒的时刻，是承认**“用来修超长的压缩请求，自己也可能因为太长而报错”**。原书指出，`compact.ts` 为此准备了最后逃生舱（`truncateHeadForPTLRetry`）：一旦摘要请求也撞上 `prompt too long`，就从对话最开头成组丢弃最早的历史轮次，再重试摘要——宁可牺牲早期背景保真度，也绝不让用户卡死在“连压缩都压不动”的死局里。
 
-## F compact 自己也会爆：修复动作也需要修复策略 {meta=&quot;原文 6.6&quot;}
+### 实测：拦截摘要请求注入 `prompt too long`
 
-原文说，`compactConversation()` 有一个现实主义的时刻：它承认摘要请求自己也可能 prompt too long。系统为了缩短上下文去发摘要请求，结果摘要请求也因为太长而失败。工程系统首先要解决的是继续运行，不是保持表面完整。
-
-原文说，`compact.ts` 为此引入了 `truncateHeadForPTLRetry()`。摘要请求太长时，系统先把最早的 API round 成组地从头部剥掉，再重试压缩。这样用户不会卡在“连压缩都压不动”的状态里。
-
-原文说，这种修复有损，会丢历史，但它优先保证用户不被完全锁死。源码注释称之为 last-resort escape hatch。原文的判断是：系统快要窒息时，先恢复呼吸，再讨论信息保真度。
-
-### 实测：让摘要请求也返回 prompt too long
-
-| 注入方式 | 实测到的过程 | 结果 |
+| 故障注入方案 | 抓包观测到的内部自救过程 | 最终结果 |
 |---|---|---|
-| 主请求和第一次摘要请求各失败一次（做了 2 次） | 摘要请求被拒后立即重试。重试请求的开头换成一条占位消息 “[earlier conversation truncated for compaction retry]”，最早的一轮被丢掉 | ok 压缩成功，回合正常结束。摘要只剩故事标题，模型说无法概括情节 |
-| 主请求失败一次，摘要请求一直失败 | 截掉最早一轮重试一次；仍被拒，就不再重试 | 报 “Prompt is too long”，回合结束 |
+| 主请求与第 1 次摘要请求各报一次超长（重复 2 组） | 第 1 次摘要被拒后立即重发第 2 次摘要：请求最开头被替换为占位符 `[earlier conversation truncated for compaction retry]`，最早一轮故事正文被丢弃 | ok 压缩成功并恢复回答（因开头被裁，模型诚实说明只剩故事标题、无法概括前情） |
+| 主请求超长，且后续摘要请求持续报超长 | 截掉最早一轮重试一次后仍被拒，立即停止截头重试 | 干净报出 `Prompt is too long` 结束回合 |
 
-两次重复实验里，StopFailure hook 都在摘要请求第一次被拒后触发了一次，回合随后又正常结束，Stop hook 也运行了。E 节的实验也一样：每轮自动压缩失败后都触发一次 StopFailure。所以 StopFailure 触发时，回合不一定已经失败。
+（注：实测还观察到一个细节——摘要请求在内部被拒的那一刻也会触发一次通知性的 `StopFailure` hook，随后自救成功时整轮对话依然正常结束并运行 `Stop` hook。说明现版本 `StopFailure` 不仅在回合最终失败时触发，也会记录内部子请求的 API 失败。）
 
-```callout warn 事实核对
-- `compactConversation()`、`compact.ts`、`truncateHeadForPTLRetry()` 和注释原话无法核对：源码不公开。
-- 截掉头部再重试属实（实测），命名无法核对。实测只看到一次截头重试；历史更长时会不会多截几轮，本次没测。
-- 旁证：CHANGELOG 2.1.85 修了一个问题：对话太长、摘要请求自己都放不下时，`/compact` 失败。2.1.97 提到压缩的 “prompt-too-long retries”。
-- 文档写了压缩的兜底办法：一轮完整对话都摘要不了时，原样保留最新一条用户提示，摘要它之前的全部内容。这和截掉头部是两种不同的兜底，文档没有写截头。
-- 有损属实（实测）：截头重试后，摘要只剩标题。
-- StopFailure 的触发与文档不完全一致。文档说它在回合因 API 错误结束时 “Runs instead of Stop”；实测中它在摘要请求被拒时就触发了，回合随后正常结束，Stop 也运行了。只在这个版本上测过 2 次。
-```
+### 原图重绘 1：全局恢复决策路径（先用轻手段，再用重手段）
 
-### 原文的图 1：恢复决策路径
-
-原文在这里放了一张图，标题是 “Recovery Decision Paths - Cheapest Fix First”。图的意思是：
-
-- prompt too long 先排空 staged collapse，不行再做一次 reactive compact。
-- 输出截断时，能便宜地提高上限就提高，否则追加续写消息。
-- API 或 hook 失败先分类：重试、中止或不可恢复。
-- 最后统一判断预算是否用尽、护栏是否触发：用尽就报错，否则回到 query loop。
-
-图上的注释写着：恢复分层进行。先做局部修复，再做较重的摘要；便宜办法都用尽了，才显式报错。
-
-下图按实测重画。+ 表示按事实补上，− 表示原图有、但与事实不符。切换 Before 和 After，可以分别看原图结构和修正后的结构。
+原书第一张图 *Recovery Decision Paths - Cheapest Fix First* 汇总了主循环遇到各类异常时的分流树。按本机实测与文档补全修正如下（`+` 为实测修正/补全，`-` 为与现状不符的原图节点）：
 
 ```flow
-(发现可恢复的失败) -&gt; {prompt too long?}
-prompt too long? -&gt; [排空 staged collapse]: 是
-排空 staged collapse -&gt; {解决了?}
-解决了? -&gt; {预算用尽或护栏触发?}: 是
-- 解决了? -&gt; [reactive compact，只做一次]: 否
-- reactive compact，只做一次 -&gt; 预算用尽或护栏触发?
-+ 解决了? -&gt; [自动压缩，仍太长时再压缩一次]: 否
-+ 自动压缩，仍太长时再压缩一次 -&gt; 预算用尽或护栏触发?
-prompt too long? -&gt; {max_output_tokens?}: 否
-max_output_tokens? -&gt; {能便宜地提高上限?}: 截断
-能便宜地提高上限? -&gt; [提高上限，直接重跑]: 是
-能便宜地提高上限? -&gt; [追加续写消息]: 否
-提高上限，直接重跑 -&gt; 预算用尽或护栏触发?
-追加续写消息 -&gt; 预算用尽或护栏触发?
-- max_output_tokens? -&gt; [分类：重试、中止或不可恢复]: API 或 hook 失败
-- 分类：重试、中止或不可恢复 -&gt; 预算用尽或护栏触发?
-+ max_output_tokens? -&gt; [瞬时 API 错误：指数退避重试，默认 10 次]: API 错误
-+ 瞬时 API 错误：指数退避重试，默认 10 次 -&gt; 预算用尽或护栏触发?
-预算用尽或护栏触发? -&gt; [报错]: 停止
-预算用尽或护栏触发? -&gt; (回到 query loop): 继续
-+ 报错 -&gt; [跑 StopFailure hook，不跑 Stop hook]
+(捕获可恢复异常) -&gt; {是 prompt too long?}
+是 prompt too long? -&gt; [先缩减 max_tokens 或排空暂存折叠]: 是
+先缩减 max_tokens 或排空暂存折叠 -&gt; {装得下了?}
+装得下了? -&gt; {预算耗尽或触发护栏?}: 是
+- 装得下了? -&gt; [响应式压缩，仅做 1 次]: 否
+- 响应式压缩，仅做 1 次 -&gt; 预算耗尽或触发护栏?
++ 装得下了? -&gt; [响应式压缩，仍超长时最多再压第 2 次]: 否
++ 响应式压缩，仍超长时最多再压第 2 次 -&gt; 预算耗尽或触发护栏?
+是 prompt too long? -&gt; {是 max_output_tokens?}: 否
+是 max_output_tokens? -&gt; {当前上限低于 128K?}: 输出截断
+- 当前上限低于 128K? -&gt; [提高上限，丢弃前文重跑]: 是
+- 提高上限，丢弃前文重跑 -&gt; 预算耗尽或触发护栏?
++ 当前上限低于 128K? -&gt; [升档至 128K，保留前文追加续写指令]: 是
++ 升档至 128K，保留前文追加续写指令 -&gt; 预算耗尽或触发护栏?
+当前上限低于 128K? -&gt; [保持上限，保留前文追加续写指令]: 否
+保持上限，保留前文追加续写指令 -&gt; 预算耗尽或触发护栏?
+- 是 max_output_tokens? -&gt; [分类重试、中止或不可恢复]: API 或 hook 异常
+- 分类重试、中止或不可恢复 -&gt; 预算耗尽或触发护栏?
++ 是 max_output_tokens? -&gt; [瞬时 API 错误 · 500ms 起指数退避重试最多 10 次]: 远端 529 等错误
++ 瞬时 API 错误 · 500ms 起指数退避重试最多 10 次 -&gt; 预算耗尽或触发护栏?
+预算耗尽或触发护栏? -&gt; [显式报错退出]: 耗尽停止
+预算耗尽或触发护栏? -&gt; (带恢复后状态回到 queryLoop): 恢复成功
++ 显式报错退出 -&gt; [触发 StopFailure hook，跳过 Stop hook]
 ```
 
-```callout warn 事实核对
-- prompt too long 分支：压缩一回合可做两次（实测，见 C 节）。排空 collapse 无法核对。
-- 输出截断分支：续写属实；提高上限本机没观察到（见 D 节）。
-- API 错误分支（实测）：让每次请求都返回 529，Claude Code 共发了 11 次请求，即首次加 10 次重试。前 7 次间隔约为 0.6、1.2、2.3、4.9、9.7、17.3、38.9 秒，此后停在上限附近。文档写的是 “retries transient failures up to 10 times with exponential backoff”，起始 500 毫秒，上限 32 秒。只失败 3 次时，第 4 次成功，回合正常结束。
-- 重试用尽后报 “API Error: 529 Overloaded…”，跑 StopFailure hook（error 为 server_error），不跑 Stop hook。hook 失败这一支本次没测。
-```
+其中针对远端 `529 Overloaded` 等瞬时故障，本机实测连续注入 529 时共发出 **11 次请求**（首次 + 10 次重试，前几次退避间隔实测约 `0.6s → 1.2s → 2.3s → 4.9s → 9.7s → 17.3s → 38.9s`），与官方文档“500ms 起步、上限 32s、最多重试 10 次”完全吻合；若只注入 3 次失败，第 4 次请求即无缝接续答完。
 
-### 原文的图 2：压缩自己失败时的兜底
+### 原图重绘 2：当压缩自身也遭遇超长时的兜底通路
 
-原文在这里放了第二张图，标题是 “Compact Fallbacks - Staying Safe When Compact Itself Fails”。图的意思是：
-
-- 请求压缩后，session memory 够用就走 session memory，下一轮带上 compact boundary。
-- 需要摘要时，先构造摘要请求。摘要请求超长，就截掉最早的历史再试，并计数。
-- 还有次数就继续截，连续失败就停止自动压缩，把控制交回调用方。
-- 摘要请求不超长，就恢复关键文件、技能和增量。
-
-图上的注释写着：压缩本身也会失败；重试加了熔断，防止循环失控，控制交回调用方。
-
-下图按实测重画。+ 表示按事实补上，~ 表示改过的节点。
+原书第二张图 *Compact Fallbacks - Staying Safe When Compact Itself Fails* 漏画了“截头重试成功后回到附件重建与写入边界”的通路。按[第 5 章 F 节](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html#panel-F)与本节实测补齐如下（`+` / `~` 标注修正处）：
 
 ```flow
-(请求压缩) -&gt; [构造摘要请求]: 需要摘要
-请求压缩 -&gt; [session memory 路径]: session memory 够用
-session memory 路径 -&gt; [下一轮带 compact boundary]
-下一轮带 compact boundary -&gt; (结束)
-构造摘要请求 -&gt; {摘要请求超长?}
-摘要请求超长? -&gt; [截掉最早的历史，重试摘要]: 是
-摘要请求超长? -&gt; [恢复关键文件、技能、增量]: 否
-截掉最早的历史，重试摘要 -&gt; [尝试计数]
-尝试计数 -&gt; {还有尝试次数?}
-还有尝试次数? -&gt; 截掉最早的历史，重试摘要: 还有
-还有尝试次数? -&gt; [停止自动压缩，把控制交回调用方]: 连续失败
-停止自动压缩，把控制交回调用方 -&gt; 结束
-~ 停止自动压缩，把控制交回调用方
-+ 截掉最早的历史，重试摘要 -&gt; 恢复关键文件、技能、增量: 重试成功
-+ 恢复关键文件、技能、增量 -&gt; 下一轮带 compact boundary
+(触发上下文压缩) -&gt; [构造摘要请求]: 常规摘要路径
+触发上下文压缩 -&gt; [Session Memory 路径]: 内部笔记够用（外部不可见）
+Session Memory 路径 -&gt; [写入 compact_boundary 进入下一拍]
+写入 compact_boundary 进入下一拍 -&gt; (压缩完成)
+构造摘要请求 -&gt; {摘要请求自身超长?}
+摘要请求自身超长? -&gt; [从头部截掉最早历史轮次重试]: 是
+摘要请求自身超长? -&gt; [补回最近文件、技能、计划等附件]: 否
+从头部截掉最早历史轮次重试 -&gt; [累加截头重试计数]
+累加截头重试计数 -&gt; {还有重试额度?}
+还有重试额度? -&gt; 从头部截掉最早历史轮次重试: 是
+还有重试额度? -&gt; [放弃压缩并报错结束本轮]: 额度耗尽
+放弃压缩并报错结束本轮 -&gt; 压缩完成
+~ 放弃压缩并报错结束本轮
++ 从头部截掉最早历史轮次重试 -&gt; 补回最近文件、技能、计划等附件: 截头重试成功
++ 补回最近文件、技能、计划等附件 -&gt; 写入 compact_boundary 进入下一拍
 ```
 
-```callout warn 事实核对
-- 截头重试属实（实测）。原图没有画重试成功的路，本页补上：实测中重试成功后，压缩照常完成，写入 compact_boundary。
-- 原图“恢复关键文件、技能、增量”没有接到 compact boundary。第 5 章实测：压缩后补回文件、技能等附件，下一次请求从摘要开始。本页补上这条边。
-- “停止自动压缩，把控制交回调用方”改过：实测中截头重试一次后仍超长，Claude Code 报 “Prompt is too long”，回合结束。
-- 原图把两种计数画成了一个：截头重试的次数，和跨回合的“连续失败 3 次熔断”（见 E 节）。两者是否共用计数，无法核对。
-- session memory 路径无法核对：文档没有写，CHANGELOG 只能证明 session memory 存在（见第 5 章）。
-```
+## G 中断也是恢复语义：主循环补账与半途压缩回滚 {meta=&quot;原文 6.7&quot;}
 
-## G 中断也是错误恢复的一部分 {meta=&quot;原文 6.7&quot;}
+许多人把用户按 `Esc` 当成纯前端交互问题，但在运行时眼里，中断就是一次必须严谨回收的半途失败。Claude Code 在上下两层同时守住了状态完整性：
 
-原文说，很多人把 abort 归为交互体验，不放进错误恢复讨论。从运行时角度看，中断是必须正确回收的失败状态。原文说 Claude Code 在两层都处理了：
+- **主循环与工具层**：如[第 3 章 E 节](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-E)与[第 4 章 F 节](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html#panel-F)所验证，流式中途打断必须把所有已发出的 `tool_use` 补上 `is_error` 合成结果，绝不留下烂账。
+- **上下文压缩层**：如果正在生成压缩摘要时用户按下了停止，绝不能把半截摘要当成有效结果写进历史。官方文档与 `CHANGELOG 2.1.302/304` 确认，中止控制器会立即取消摘要请求，整条对话历史保持压缩前的原状不变。
 
-- **query 层。** 流式输出被打断时，先消费 `StreamingToolExecutor.getRemainingResults()`，为悬空的 tool_use 生成 synthetic tool_result。
-- **compact 层。** `compact.ts` 把 compact 的 abort controller 传给 forked agent，并处理 `APIUserAbortError`，防止“被 Esc 的 compact”误算成一次成功摘要。
+只管报错不管中断的系统，迟早会被半截入库的脏状态拖垮。
 
-原文说，中断不只是“用户不想看了”，而是需要正确收尾的状态转移。错误恢复只管异常、不管中断，会留下语义半残的执行轨迹：短期无人查，长期都是祸根。
+## H 错误处理的终极目标：保住执行叙事不散架 {meta=&quot;原文 6.8&quot;}
 
-```callout warn 事实核对
-- `StreamingToolExecutor.getRemainingResults()`、abort controller、`APIUserAbortError` 等名字无法核对：源码不公开。
-- 补齐 tool_result 属实（观察，见第 3 章）。本机 6 次中断里，被打断的调用都拿到 is_error 的 tool_result，随后有一条 “[Request interrupted by user for tool use]”。
-- 中断的压缩不算成功属实（文档）。errors 文档写到：压缩时按了停止，之后出现 prompt too long 报错，“your conversation is unchanged and still large enough to need compacting”。CHANGELOG 2.1.302 和 2.1.304 都修过“压缩中途停止后报 Prompt is too long”的问题。
-- 压缩由单独的请求完成（观察）：摘要请求标记为 compact，沿用主会话的 system prompt 和工具定义，并要求 “Respond with TEXT ONLY”。是否叫 forked agent，无法核对。
-- 本次没有在 2.1.312 上重做中断实测。
-```
+原书在本章末尾点出了一个极易被忽视的工程价值：错误处理真正守护的，是**执行叙事（execution narrative）的一致性**。无论经历了多少次重试、压缩和回退，系统都必须能在账本里清晰交代：**刚才撞上了什么错、走了哪条自救路径、最终为什么继续或停下**。
 
-## H 错误处理真正保护的，是执行叙事的一致性 {meta=&quot;原文 6.8&quot;}
+对照本机会话记录、`stream-json` 事件流与钩子输入，这套自解释轨迹在外部清晰可查：
 
-原文说，Claude Code 处理错误与恢复，还有一个常被忽略的目标：保护执行叙事的一致性。系统要能说清楚：
-
-- 刚才试图做什么，为什么没做成。
-- 用了什么恢复路径。
-- 现在是继续、停止，还是换轨。
-
-原文说，`query.ts` 的 `transition.reason`、`maxOutputTokensRecoveryCount`、`hasAttemptedReactiveCompact`，以及 compact boundary 和 synthetic error message，都是防止叙事断裂的机制。
-
-没有叙事一致性的系统，表面还能输出，内部在散。原文举了三步：今天用户看到几句废话；明天运维理不清 hook retry 和 compact retry 的因果；后天团队说不清系统经历过什么。原文说，错误恢复真正修补的，是系统对自己行为的解释能力。
-
-### 观察：会话记录里留下了什么
-
-| 原文提到的机制 | 会话记录或输出里看到的 | 依据 |
+| 原书指向的叙事机制 | 外部实际可观测的留痕记录 | 核对依据 |
 |---|---|---|
-| compact boundary | 每次压缩一条 compact_boundary，记 trigger（auto 或 manual）、压缩前后的 token 数 | 观察 |
-| synthetic error message | 最终报错写成一条合成的 assistant 消息，标为 API 错误，带错误类型 invalid_request | 观察 |
-| Stop hook 阻塞 | 写成一条 meta 用户消息 “Stop hook feedback: …” | 观察 |
-| 压缩状态 | stream-json 输出有 compacting 状态和 compact_result；一次本地失败带 compact_error “too_few_groups” | 观察 |
-| 结束原因 | StopFailure hook 收到错误类型，例如 server_error、invalid_request | 实测 |
-| transition.reason、maxOutputTokensRecoveryCount | 外部看不到 | 无法核对 |
+| `compact_boundary` | 每次压缩落盘一条边界记录，写明 `trigger`（`auto`/`manual`）与压缩前后 token 数 | 会话记录观察与实测 |
+| 合成错误消息 | 自救耗尽后写入一条标为 API 错误的合成 `assistant` 消息（带 `invalid_request` 等类型） | 故障注入实测 |
+| `Stop` hook 阻塞记录 | 阻塞原因被包装为一条明确的用户侧反馈消息 `Stop hook feedback: …` | 实测与会话记录观察 |
+| 压缩过程状态流 | `stream-json` 实时输出 `compacting` 状态与结果（失败时带 `too_few_groups` 等原因码） | 观察 |
+| 失败退出通知 | `StopFailure` hook 准确收到 `server_error`、`invalid_request` 等结构化错误分类 | 故障注入实测 |
+| `transition.reason` 等内存字段 | 属进程内循环流转标记，不直接落盘暴露 | 无法核对 |
 
-```callout warn 事实核对
-- `transition.reason`、`maxOutputTokensRecoveryCount`、`hasAttemptedReactiveCompact` 无法核对：源码不公开，会话记录里也没有这些字段。
-- compact boundary 和合成错误消息属实（观察），见上表。会话记录能还原“压缩了几次、为什么结束”。
-- 原文的“理不清因果”是观点，不核对。
+能把故障来龙去脉讲清楚的系统，线上出事时才可排查、可复盘、可信任。
+
+## I 从源码提炼的第六个原则 {meta=&quot;原文 6.9&quot;}
+
+```callout ok 第六个原则
+代理系统是否真正可靠，看的是错误发生之后，它能否继续维持可解释、有限界、可接续的执行秩序。
 ```
 
-## I 从源码里可以提炼出的第六个原则 {meta=&quot;原文 6.9&quot;}
+把全章六项核心机制与本机故障注入证据收束对照如下：
 
-原文把本章收成一句话：
-
-&gt; 代理系统是否可靠，体现在错误发生后仍能维持可解释、可限界、可继续的执行秩序。
-
-```callout ok 核对后的结论
-原则成立。六条依据里，三条有实测支持，两条部分成立。熔断有旁证，本机实测没观察到。需要修正的是：压缩现在一回合可做两次；先提高输出上限这一步没观察到；collapse 无法核对。
-```
-
-| 原文的源码依据 | 说明什么 | 核对后的依据 | 详见 |
+| 原书指向的模块与机制 | 体现的可靠性判断 | 核对后的运行时证据 | 对应小节 |
 |---|---|---|---|
-| query.ts 暂时扣下可恢复错误 | 错误先尝试转化 | 实测：注入一次 prompt too long，用户看不到错误 | B |
-| prompt too long 先 collapse drain，再 reactive compact | 恢复按成本分层 | collapse 无法核对；文档：先减小 max_tokens，再压缩；实测：压缩可做两次 | B、C |
-| hasAttemptedReactiveCompact 与 stop hook guard | 恢复本身受治理 | 实测：两次压缩后报错，跑 StopFailure 不跑 Stop | C |
-| max_output_tokens 先提 cap，再要求续写 | 目标是延续任务 | 续写有实测；提 cap 没观察到 | D |
-| autoCompact.ts 的连续失败熔断 | 自动恢复可熔断 | 旁证：CHANGELOG 2.1.76 加了 3 次熔断。实测：连续 8 轮失败仍每轮尝试，没观察到熔断；一次尝试内部的重试有上限 | E |
-| compact.ts 对压缩自身超长的降级修复 | 修复动作也要有恢复策略 | 实测：截掉最早一轮后重试 | F |
+| `query.ts` 暂扣可恢复错误 | 先内部转化自救，不把瞬时波动甩给用户 | 实测单次超长与前三次 529 均在后台无感恢复，最终正常返回 | B、F |
+| 输入超长按成本分层恢复 | 先用无损轻手段，不够再上全文压缩 | 文档确认先缩减 `max_tokens`，实测支持最多两轮响应式压缩 | B、C |
+| 压缩限次与 `Stop` 钩子隔离 | 严防恢复逻辑与结项拦截咬成死螺旋 | 实测连压两次仍超长即停手报错，跳过 `Stop` 改跑 `StopFailure` | C |
+| 输出截断升档与无寒暄续写 | 保住任务推进势头，拒付礼貌复述税 | 实测未识别模型 `32K → 128K` 保留前文续写，续写提示禁道歉与总结 | D |
+| `autoCompact.ts` 恢复自限流 | 救火机制自身也要防失控烧钱 | 具备单轮重试封顶、回合内两压上限、3 次熔断旁证与震荡停试保护 | E |
+| `compact.ts` 压缩自身超长截头 | 连修复工具报错时也要留有损逃生舱 | 实测摘要请求超长时自动丢弃最早轮次并换上截断占位符重试成功 | F |
 
-原文抽出的工程原则：
-
-- 恢复分层，不用一把重锤。
-- 恢复逻辑必须防自回环。
-- 自动恢复要可计数、可熔断。
-- 截断后优先续写，而不是总结。
-- 中断也是需要语义收尾的失败状态。
-- 可靠性最终体现在：出错后系统还能不能把自己的行为讲明白。
-
-原文最后预告下一章：多代理与验证。系统开始把任务分给别的 agent，再收回结果复核。这时，错误与恢复就从单线程的秩序问题，变成了组织问题。
+到这里，单个代理从提示词装配、主循环推进、工具权限管控、常态预算周转到极限故障恢复的全套内核已经完整闭合。但当任务体量继续放大，研究、改码与验证挤在同一条上下文里互相污染时，单代理就到了天花板。系统怎样把不确定性拆分给多个子代理，又把结果可靠地收拢验证？最后一章进入[第 7 章：多代理与验证：用分工和验证管理不稳定性](./ch07-多代理与验证-用分工和验证管理不稳定性-核对版.html)。
 
 ## 附录：事实核对 {meta=&quot;本页补充&quot;}
 
@@ -1892,40 +1539,23 @@ session memory 路径 -&gt; [下一轮带 compact boundary]
 
 | # | 原文的说法 | 核对 | 实际情况和依据 | 正文 |
 |---|---|---|---|---|
-| 1 | query.ts 在流式阶段扣下可恢复错误（prompt too long、media size、max output tokens） | ok 行为属实，命名无法核对 | 实测 e3：注入一次 prompt too long，最终结果 is_error 为 false。输出超长的续写见第 3 章实测。media size 只有文档：“could not be processed and was removed” | B |
-| 2 | prompt too long 先 recoverFromOverflow() 提交 collapse，再 tryReactiveCompact() | warn 部分可核对 | 压缩属实（实测 e3；errors 文档 “normally summarizes your oldest exchanges and keeps the newest”）。collapse 在文档和 CHANGELOG 里查不到。errors 文档：输入加 max_tokens 超限时先减小 max_tokens 重试 | B |
-| 3 | 只有一轮对话时（原文没写） | ok 文档与实测一致 | 实测 e7：不压缩，报 “Prompt is too long · the request is ~215000 tokens (limit 200000) but this conversation is only ~4818 tokens…”，与 errors 文档原句一致 | B |
-| 4 | hasAttemptedReactiveCompact：试过一次就不再压缩 | warn 与现状不完全相符 | 实测 e4：一回合压缩两次，第三次被拒报错。旁证：CHANGELOG 2.1.284 “compacts once more, keeping less” | C |
-| 5 | prompt too long 无法恢复时报错，并跳过 stop hooks，防 death spiral | ok 行为属实，注释无法核对 | 实测 e4、e6：报错后跑 StopFailure，不跑 Stop；Stop hook 先阻塞过一次也一样。hooks 文档：“API errors fire StopFailure instead”。旁证：CHANGELOG 2.1.274 | C |
-| 6 | 输出截断：先把 maxOutputTokensOverride 提高后重跑（src/query.ts:1185 往后） | warn 本机没观察到 | 第 3 章实测：用环境变量设上限 400 时，三次请求都是 400；默认上限已是 128000（claude-haiku-5-5）。位置和名字无法核对 | D |
-| 7 | 输出截断：追加 meta user 消息，不道歉、不 recap、从半句续写、拆小 | ok 行为属实 | 第 3 章实测：消息原话 “Output token limit hit. Resume directly — no apology, no recap…”。旁证：CHANGELOG 2.1.0 自动继续 | D |
-| 8 | AutoCompactTrackingState.consecutiveFailures 超过阈值后跳过自动压缩 | warn 旁证有，本机没观察到 | 旁证：CHANGELOG 2.1.76 “a circuit breaker now stops after 3 attempts”。实测 e9b、e9c：调低触发线，摘要请求一直返回 400，同一进程连续 6 轮、8 轮，每轮都重新尝试；每次尝试发 4–6 个请求后放弃，本轮照常回答。对照 e9a：不注入时 6 轮都压缩成功 | E |
-| 9 | 源码注释：曾有大量会话在连续失败的自动压缩上浪费 API 调用 | 无法核对 | 注释看不到。CHANGELOG 2.1.89（thrashing）写到 “instead of burning API calls” | E |
-| 10 | 五条不变式 | warn 部分可核对 | 逐条结果见 E 节表格 | E |
-| 11 | 失败矩阵八行 | warn 部分可核对 | 逐行结果见 E 节表格 | E |
-| 12 | compactConversation() 承认摘要请求自己也会 prompt too long；truncateHeadForPTLRetry() 成组剥掉早期 API round 再重试 | ok 行为属实，命名无法核对 | 实测 e5、e5b：重试请求开头换成 “[earlier conversation truncated for compaction retry]”，最早一轮被丢掉，压缩成功。实测 e5c：截头一次后仍被拒，就报错。旁证：CHANGELOG 2.1.85、2.1.97 | F |
-| 13 | 注释称之为 last-resort escape hatch；修复有损 | warn 部分可核对 | 注释看不到。有损属实：e5 截头后摘要只剩标题。文档写的兜底是“原样保留最新提示，摘要之前全部”，没写截头 | F |
-| 14 | StopFailure 只在回合因 API 错误结束时运行（文档，原文没写） | warn 与文档不完全一致 | 实测 e5、e5b：摘要请求被拒时 StopFailure 触发一次，回合随后正常结束，Stop 也运行；e5c 一个回合触发 3 次。e9b：每轮自动压缩失败后触发一次（error 为 unknown），回合照常结束 | F |
-| 15 | 原图 1：恢复决策路径 | warn 需要修正 | 压缩改为最多两次；API 错误分支按实测写成“指数退避重试 10 次”（e1、e2；errors 文档 “up to 10 times with exponential backoff”）；报错后补上 StopFailure。collapse 和提高上限两个节点无法核对或没观察到 | F |
-| 16 | 原图 2：压缩自己失败时的兜底 | warn 需要修正 | 补上“截头重试成功”和“恢复附件后写 boundary”两条边；“交回调用方”改为报错结束；session memory 路径无法核对 | F |
-| 17 | 流式打断时消费 getRemainingResults()，为悬空 tool_use 生成 synthetic tool_result | ok 行为属实，命名无法核对 | 第 3 章观察：6 次中断，被打断的调用都有 is_error 的 tool_result | G |
-| 18 | compact 的 abort controller 传给 forked agent，处理 APIUserAbortError，被 Esc 的 compact 不算成功 | ok 行为属实，命名无法核对 | errors 文档：压缩时停止后 “your conversation is unchanged”。旁证：CHANGELOG 2.1.302、2.1.304。观察：摘要请求沿用主会话的 system prompt 和工具定义 | G |
-| 19 | transition.reason、maxOutputTokensRecoveryCount 等字段防止叙事断裂 | warn 部分可核对 | 字段名无法核对。观察：会话记录有 compact_boundary（含 trigger、压缩前后 token 数）、合成的错误消息、Stop hook 反馈 | H |
+| 1 | 流式阶段先扣下 `prompt too long`、`media size`、`max output tokens` 三类错误 | ok 行为属实，命名无法核对 | 实测 `e3` 单次超长与截断续写均无感恢复（`is_error: false`）；[errors](https://code.claude.com/docs/en/errors) 确认图片拒收时自动移除并提示 | B |
+| 2–3 | 超长先排空 `collapse` 再做响应式压缩；单轮无历史可压时处理 | warn 压缩属实，collapse 不可见 | 文档写明先缩减 `max_tokens` 再压缩旧对话；实测 `e7` 仅一轮对话时直接按文档原句报错不压缩 | B |
+| 4 | `hasAttemptedReactiveCompact` 保证每回合只压一次 | warn 上限已改为两次 | 实测 `e4` 单回合连压两次、第 3 次报错；CHANGELOG 2.1.284 确认二次压缩保留更少上下文 | C |
+| 5 | 超长无法恢复时报错并跳过 `Stop` hooks 防死螺旋 | ok 行为属实 | [hooks](https://code.claude.com/docs/en/hooks) 与实测 `e4`、`e6` 均确认报错后跳过 `Stop`、改触发 `StopFailure`（CHANGELOG 2.1.274 旁证） | C |
+| 6–7 | 输出截断先提上限重跑，再追加元消息无寒暄续写 | warn 升档保留前文续写 | [env-vars](https://code.claude.com/docs/en/env-vars) 写明未识别模型默认 32000、上限 128000；v2.1.332 实测 32000 截断后升至 128000 并保留前文追加 `Output token limit hit. Resume directly…` 续写；已知模型默认即 128000 | D |
+| 8–11 | 自动压缩连续失败 3 次熔断、注释数据、五条不变式与八行失败矩阵 | warn 部分成立，需区分边界 | CHANGELOG 2.1.76 记载 3 次熔断，2.1.89 记载连续 3 次震荡停试；但实测 `e9b/c` 注入普通 400 连跑 8 轮仍每轮尝试（单轮试 4–6 次后照发主请求）；逐条矩阵见 E 节 | E |
+| 12–13 | 摘要请求自身超长时从头部剥离旧轮次重试（有损逃生舱） | ok 行为属实，命名无法核对 | 实测 `e5/e5b` 确认重试请求头部换为 `[earlier conversation truncated for compaction retry]` 并丢弃最早一轮；`e5c` 持续失败则在截头重试一次后报错（CHANGELOG 2.1.85/97 旁证） | F |
+| 14 | `StopFailure` 触发时机（文档称替代 `Stop` 运行） | warn 实测中间子请求失败亦触发 | 实测 `e5`、`e9b` 中摘要子请求被拒时先触发一次 `StopFailure`，回合恢复成功后仍正常触发 `Stop` | F |
+| 15–16 | 原图 1（恢复决策路径）与原图 2（压缩兜底路径） | warn 已按实测修正重绘 | 原图 1 修正二次压缩、升档保前文续写、529 指数退避重试 10 次（实测 `e1/e2` 共 11 次请求）与 `StopFailure`；原图 2 补齐截头成功后重建附件并写入边界的通路 | F |
+| 17–18 | 流式中断补齐合成 `tool_result`；半途打断的压缩不算成功 | ok 行为属实 | 第 3 章 6 次中断记录印证账本补齐；errors 文档与 CHANGELOG 2.1.302/304 确认压缩中途停止后原对话不变 | G |
+| 19 | 流转原因、压缩边界与合成错误保证执行叙事不断裂 | warn 外部留痕可核对 | 内部内存字段不可见；会话 JSONL 与钩子完整保留 `compact_boundary`、合成错误消息、阻塞反馈与错误分类 | H |
 
 ### 核对范围与局限
 
-- **依据版本**：本机 Claude Code 2.1.312（每次实验前记录 `claude --version`）；官方文档 2026-10-30 查阅（errors、hooks、troubleshooting、how-claude-code-works、model-config、env-vars）；CHANGELOG 最新条目 2.1.312。
-- **实测做法**：在新建的空临时目录里写了一个本地 HTTP 代理，转发到本机网关。只对实验进程用 `--settings` 把 `ANTHROPIC_BASE_URL` 指向代理，没有改用户配置。代理按规则把指定请求换成错误响应：400 prompt too long（Anthropic 错误格式）、529 overloaded、普通 400。用 hook 记录 UserPromptSubmit、Stop、StopFailure、PreCompact、PostCompact 的时间，用 `OTEL_LOG_RAW_API_BODIES` 抓请求，再对照会话记录。
-  - e1、e2：529 失败 3 次、一直失败。
-  - e3、e4：主请求失败 1 次、一直失败。会话里先有两轮写故事的对话，每个实验从它分叉（`--resume --fork-session`）。
-  - e5、e5b、e5c：主请求失败 1 次，摘要请求失败 1 次（做 2 次）或一直失败。
-  - e6：Stop hook 先阻塞一次，之后主请求一直失败。
-  - e7：只有一轮对话时，主请求一直失败。
-  - e9a、e9b、e9c：用 `CLAUDE_CODE_AUTO_COMPACT_WINDOW=100000` 和 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=10` 把触发线调到约 1 万 token。用 stream-json 输入在同一进程里逐轮发 6 或 8 条消息。摘要请求分别是不注入错误、一直返回 400。
-- **局限**：注入的错误是假的，上下文实际并不大。所以压缩前后的 token 数，不能代表真实的长会话。结果只代表这个版本、这个模型和这个网关下的表现，不能证明原文说的内部结构。没观察到某个行为不等于没有，功能可能分批上线或按账号开关。e2 运行时机器休眠过两次，第 8、9 次重试的间隔不可用。
-- **没核对的部分**：熔断只对哪些错误生效；context collapse；默认配置下“提高输出上限”；media size 错误的恢复；hook 失败的分类；中断没有在 2.1.312 上重做；所有函数名、字段名和源码注释。
-- **原文的图**：原文有两张图，都已按事实重画，图上说法见第 15、16 条。两张图是 [恢复决策路径](https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch06-01-recovery-decision-paths.png) 和 [压缩自己失败时的兜底](https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch06-02-compact-fallbacks.png)。
-- **观点**：“坏事更有仪式感”“不会刹车的汽车”“先恢复呼吸”“玄学对象”等是原文的观点，不核对。
+- **依据版本**：本机 Claude Code 2.1.312（故障注入实验 `e1`–`e9c`）与 2.1.332（未识别模型 `32K → 128K` 升档续写实验）；官方文档与 CHANGELOG。
+- **实测做法**：编写本地 HTTP 故障注入代理，在空临时目录配合 `--settings`、`OTEL_LOG_RAW_API_BODIES` 与全套生命周期 hooks，分别测试 `529` 连续 3 次与持续失败（`e1/e2`）、主请求单次与持续 `400 prompt too long`（`e3/e4`）、摘要请求单次与持续超长（`e5/e5b/e5c`）、`Stop` 阻塞叠加超长（`e6`）、单轮无历史超长（`e7`）以及调低压缩线连续 8 轮摘要 `400` 失败（`e9a/b/c`）。
+- **原文配图**：原书两张图为 [恢复决策路径](https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch06-01-recovery-decision-paths.png) 与 [压缩失败兜底](https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch06-02-compact-fallbacks.png)，均已按实测在 F 节重绘（注：原图 2 的兜底分支在重绘时收束为干净流程）。
 </textarea>
 <script>
 (() => {

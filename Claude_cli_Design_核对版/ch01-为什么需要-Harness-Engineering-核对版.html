@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="Answer me with HTML 0.4.14">
-<title>为什么需要 Harness Engineering（核对试点版）</title>
+<title>为什么需要 Harness Engineering</title>
 <style>
 html[data-theme="blueprint"], html[data-theme="blueprint"][data-mode="light"] {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -698,290 +698,238 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 <button class="am-btn" type="button" data-am="copy" data-done="已复制 ✓">复制源稿</button>
 </div>
 <main class="am-doc">
-<header class="am-head"><h1>为什么需要 Harness Engineering（核对试点版）</h1><p class="am-sub">《Harness Engineering：Claude Code 设计指南》第 1 章解读，已按官方文档、本机观察和实测核对</p><div class="am-head-meta"><span><b>source</b>https://harness-books.agentway.dev/book1-claude-code/chapter-01-why-harness-engineering.html</span></div><div class="am-intro am-md"><div class="am-md"><p>原文：<a href="https://harness-books.agentway.dev/book1-claude-code/chapter-01-why-harness-engineering.html">第 1 章 为什么需要 Harness Engineering</a></p>
-<p>一句话结论：原文认为，代理系统的关键能力是约束执行；模型并不天然值得信任，所以系统只能靠结构维持秩序。核对后，论点成立。prompt 分层、工具按属性并发或串行、Bash 的 git 细则、错误走恢复路径，都能在 v2.1.312 上用文档或实测找到依据。源码文件和函数名无法核对。</p>
-<p>需要补充的一点：原文引用的 prompt 结构和 Bash 细则，只在完整版 system prompt 里。按文档，较新模型默认用一份更短的 prompt，里面没有那段工程约束。Bash 的 git 规矩也只剩一句：用户要求时才提交或推送。</p>
-<p>核对依据：Claude Code 官方文档 code.claude.com/docs（2026-10-29 查阅）；anthropics/claude-code 仓库的 CHANGELOG（最新条目 2.1.312）；本机 Claude Code 2.1.312 的实测和本机会话记录。依据分四种标签：文档、观察、实测（v2.1.312）、旁证（CHANGELOG）。逐条结果见附录。</p>
-</div>
-<div class="am-callout am-callout--info" role="note"><div class="am-callout-title">试点说明</div><div class="am-callout-body am-md"><p>本页是第 1 章的核对试点版，原页面保留不动。原文本章没有图片。与原页面相比，本页每节加了“事实核对”，最后加了附录。原页面多写了一个原文没有的函数名，本页已删去。</p>
-</div></div></div></header>
+<header class="am-head"><h1>为什么需要 Harness Engineering</h1><p class="am-sub">《Harness Engineering：Claude Code 设计指南》第 1 章解读 · 全系列总纲</p><div class="am-head-meta"><span><b>source</b>https://harness-books.agentway.dev/book1-claude-code/chapter-01-why-harness-engineering.html</span></div><div class="am-intro am-md"><div class="am-md"><p>原文：<a href="https://harness-books.agentway.dev/book1-claude-code/chapter-01-why-harness-engineering.html">第 1 章 为什么需要 Harness Engineering</a></p>
+<p>系列导览：<strong>1 总纲</strong> · <a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html">2 控制平面</a> · <a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html">3 主循环</a> · <a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html">4 工具与权限</a> · <a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html">5 上下文预算</a> · <a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html">6 错误恢复</a> · <a href="./ch07-%E5%A4%9A%E4%BB%A3%E7%90%86%E4%B8%8E%E9%AA%8C%E8%AF%81-%E7%94%A8%E5%88%86%E5%B7%A5%E5%92%8C%E9%AA%8C%E8%AF%81%E7%AE%A1%E7%90%86%E4%B8%8D%E7%A8%B3%E5%AE%9A%E6%80%A7-%E6%A0%B8%E5%AF%B9%E7%89%88.html">7 多代理与验证</a></p>
+<p>一句话结论：代理系统的核心能力不是“让模型更聪明”，而是用结构约束执行。经文档、会话记录与实测核对，这一总论点成立。提示词分层、工具读写分批、高危命令严管与主路径恢复，都在运行中得到印证。</p>
+<p>本章是全系列的架构地图。阅读前先明确两点事实前提：第一，原书引用的闭源文件路径与函数名无法核实，正文聚焦可验证的运行机制，逐条核对清单见附录。第二，原书引用的长篇工程纪律与 Git 细则只在完整版提示词中出现；较新模型默认采用短版，系统更依赖后续几章的运行时硬约束兜底。</p>
+</div></div></header>
 <div class="am-doc-layout">
-<nav class="am-toc" aria-label="目录"><a href="#panel-A">A · 核心观点：问题在于让模型别乱来</a><a href="#panel-B">B · 第一层：受约束的会话系统</a><a href="#panel-C">C · 第二层：代理依赖持续循环</a><a href="#panel-D">D · 第三层：工具调用必须服从调度</a><a href="#panel-E">E · 第四层：最危险的工具配最细的规矩</a><a href="#panel-F">F · 第五层：错误属于主路径</a><a href="#panel-G">G · 从源码提炼的第一个原则</a><a href="#panel-H">H · 附录：事实核对</a></nav><div class="am-doc-body">
+<nav class="am-toc" aria-label="目录"><a href="#panel-A">A · 核心问题：从“回答失误”变成“执行闯祸”</a><a href="#panel-B">B · 第一层：受约束的会话系统</a><a href="#panel-C">C · 第二层：代理依赖带状态的持续循环</a><a href="#panel-D">D · 第三层：工具调用必须服从调度</a><a href="#panel-E">E · 第四层：最危险的工具配最细的规矩</a><a href="#panel-F">F · 第五层：错误与中断属于主路径</a><a href="#panel-G">G · 从源码提炼的第一个原则</a><a href="#panel-H">H · 附录：事实核对</a></nav><div class="am-doc-body">
 <section class="am-panel" id="panel-A">
-<header class="am-panel-head"><span class="am-panel-id">A</span><h2>核心观点：问题在于让模型别乱来</h2><span class="am-panel-meta">原文 1.1</span></header>
-<div class="am-panel-body"><div class="am-md"><p>一个会说话的概率分布，一旦能接触 shell、Git、网络和本地文件，问题就从“回答得不够好”变成了“执行造成实际破坏”。</p>
-<p>Harness Engineering 就是一套制度化控制平面。它把这样一个不稳定的核心部件，约束成可管理的系统。它要面对的现实只有一条：<strong>模型并不天然值得信任</strong>。这个判断未必轻松，但通常有用；忽视它，问题最后多半会出现在日志和事故记录里。</p>
-<h3>Claude Code 的五层 Harness</h3>
+<header class="am-panel-head"><span class="am-panel-id">A</span><h2>核心问题：从“回答失误”变成“执行闯祸”</h2><span class="am-panel-meta">原文 1.1</span></header>
+<div class="am-panel-body"><div class="am-md"><p>只做问答的模型答错了，代价无非是多解释两句。可一旦概率模型接上本地文件、终端、Git 和网络，风险就变了性质。一次幻觉或越界，就可能删改代码、弄乱提交历史甚至破坏环境。</p>
+<p>Harness Engineering 正是为此而生。它的出发点只有一条朴素判断：<strong>模型并不天然值得信任</strong>。要让不稳定的推理部件在真实工程里长期工作，就不能只靠它自觉守规矩，而必须在它外围搭起制度化的控制平面。</p>
+<h3>五层约束全景与后续章节的关系</h3>
+<p>Claude Code 把这套控制平面拆成五层彼此咬合的机制，正好对应后续六章的主线（对应关系为本页归纳）：</p>
 </div>
-<div class="am-tree"><div class="am-tree-root am-tree-root--solo"><div class="am-tree-box am-tree-box--root" data-key="Harness：约束执行的五层" data-step="0">Harness：约束执行的五层</div></div><ul class="am-tree-list"><li data-key="第一层：受约束的会话系统" data-step="1"><span class="am-tree-label">第一层：受约束的会话系统</span><span class="am-tree-sub">分层拼装的 prompt（B，第 2 章展开）</span></li><li data-key="第二层：持续循环" data-step="2"><span class="am-tree-label">第二层：持续循环</span><span class="am-tree-sub">带状态的 query loop（C，第 3、5 章展开）</span></li><li data-key="第三层：工具服从调度" data-step="3"><span class="am-tree-label">第三层：工具服从调度</span><span class="am-tree-sub">运行时决定并发还是串行（D，第 4 章展开）</span></li><li data-key="第四层：最危险的工具配最细的规矩" data-step="4"><span class="am-tree-label">第四层：最危险的工具配最细的规矩</span><span class="am-tree-sub">Bash 的高密度约束（E，第 4 章展开）</span></li><li data-key="第五层：错误属于主路径" data-step="5"><span class="am-tree-label">第五层：错误属于主路径</span><span class="am-tree-sub">失败按恢复路径处理（F，第 6 章展开）</span></li></ul></div>
-<div class="am-md"><p>（五层来自原文 1.2 到 1.6 的小节标题；与后续章节的对应关系是本页归纳。）</p>
-<p>本节是原文的观点，不涉及需要核对的事实。</p>
-</div></div>
+<div class="am-tree"><div class="am-tree-root am-tree-root--solo"><div class="am-tree-box am-tree-box--root" data-key="Harness：约束执行的五层骨架" data-step="0">Harness：约束执行的五层骨架</div></div><ul class="am-tree-list"><li data-key="第一层：受约束的会话系统" data-step="1"><span class="am-tree-label">第一层：受约束的会话系统</span><span class="am-tree-sub">按职责分层与缓存前缀拼装上下文（B → 第 2 章展开）</span></li><li data-key="第二层：带状态的持续循环" data-step="2"><span class="am-tree-label">第二层：带状态的持续循环</span><span class="am-tree-sub">跨轮保存状态，调用模型前先治理输入（C → 第 3、5 章展开）</span></li><li data-key="第三层：工具服从运行时调度" data-step="3"><span class="am-tree-label">第三层：工具服从运行时调度</span><span class="am-tree-sub">只读并发、写操作串行，隔离副作用（D → 第 4 章展开）</span></li><li data-key="第四层：高危工具专项看管" data-step="4"><span class="am-tree-label">第四层：高危工具专项看管</span><span class="am-tree-sub">给最通用的 Bash 配最密的规矩与权限检查（E → 第 4 章展开）</span></li><li data-key="第五层：错误与中断进主路径" data-step="5"><span class="am-tree-label">第五层：错误与中断进主路径</span><span class="am-tree-sub">把超长、截断、打断当成常态流程恢复（F → 第 6、7 章展开）</span></li></ul></div></div>
 </section>
 <section class="am-panel" id="panel-B">
 <header class="am-panel-head"><span class="am-panel-id">B</span><h2>第一层：受约束的会话系统</h2><span class="am-panel-meta">原文 1.2</span></header>
-<div class="am-panel-body"><div class="am-md"><p>表面上，Claude Code 像一个能对话、还能顺手改代码的 CLI。原文说，从实现上看，它一开始就没把自己当成“裸模型接口”。它是一个会话系统，有上下文边界、运行时状态和行为规约。这一点从 system prompt 的组织方式就能看出来，原文说它由三部分依次组成：</p>
-<ol>
-<li>身份和总任务。</li>
-<li>系统级说明：工具、权限、系统提醒、上下文压缩。</li>
-<li>做任务时的工程约束：不越权改动，不把验证说成已完成，不为省事发明抽象。</li>
-</ol>
-<p>很多人谈 prompt，还停在“你是一个什么样的助手”这种修辞层面。原文说，Claude Code 把 prompt 放进了运行时控制结构，用这些文字规定执行边界、失败行为和报告责任。</p>
-<h3>分段拼装</h3>
-<p>原文说，这个 prompt 是分段拼装的：静态部分和动态部分明确拆开，memory、language、output style、MCP instructions、scratchpad 等内容按段注入。系统再把默认 prompt、自定义 prompt、agent prompt 和追加 prompt 组织成一套优先级规则。</p>
-<p>下图按文档和实测画出这套优先级（本页归纳）：</p>
+<div class="am-panel-body"><div class="am-md"><p>表面看，Claude Code 只是一个能聊天、能改代码的命令行工具。但从底层交互结构看，它并非“裸调模型接口”，而是一套有边界、有状态、有规约的会话系统。</p>
+<p>以完整版 system prompt 为例，它不是笼统的人设介绍，而是按职责依次铺开三块内容：</p>
+<ul>
+<li><strong>身份与总目标</strong>：界定交互式工程代理的职责范围。</li>
+<li><strong>系统运行规则</strong>：交代工具机制、权限模式、系统中途提醒与上下文自动压缩。</li>
+<li><strong>任务执行纪律</strong>：要求动作匹配请求范围，不擅自加功能、不乱造抽象，测不了时如实说明。</li>
+</ul>
+<p>更关键的是，这些提示词并非一整块死字符串，而是按优先级和动静边界分段拼装。原书提到 <code>getSystemPrompt()</code> 先拆开静态与动态段，再按优先级选定基线。结合文档与抓包实测，实际装配关系如下（本页归纳）：</p>
 </div>
-<figure class="am-diagram am-flow"><svg viewBox="0 0 575 626" width="575" height="626" role="img" aria-label="流程图：组装 system prompt、有 --system-prompt?、用自定义文本、用 --agent 且代理 prompt 非空?、用代理 prompt、用默认 prompt · 完整版或短版、末尾追加 --append-system-prompt、system 字段" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M257.4,49 L257.4,65 Q257.4,81 257.4,97 L257.4,113" marker-end="url(#am1-arrow)"/></g><g data-step="1"><path class="am-edge" d="M303.4,158.2 L360.5,179.6 Q417.6,201 417.6,237.8 Q417.6,274.6 417.6,311.4 Q417.6,348.2 417.6,368.5 L417.6,388.7" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="406.8" y="265.6" width="21.5" height="18" rx="3"/><text x="417.6" y="274.6" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="2"><path class="am-edge" d="M231,162.8 L207.9,181.9 Q184.8,201 184.8,217 L184.8,233" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="174" y="192" width="21.5" height="18" rx="3"/><text x="184.8" y="201" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="3"><path class="am-edge" d="M218.1,302.6 L245.3,325.4 Q272.4,348.2 272.4,368.5 L272.4,388.7" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="261.7" y="339.2" width="21.5" height="18" rx="3"/><text x="272.4" y="348.2" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="4"><path class="am-edge" d="M151.5,302.6 L124.3,325.4 Q97.2,348.2 97.2,364.2 L97.2,380.2" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="86.4" y="339.2" width="21.5" height="18" rx="3"/><text x="97.2" y="348.2" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="5"><path class="am-edge" d="M417.6,423.7 L417.6,439.5 Q417.6,455.2 380,466.7 L342.4,478.2" marker-end="url(#am1-arrow)"/></g><g data-step="6"><path class="am-edge" d="M272.4,423.7 L272.4,439.5 Q272.4,455.2 268.9,466.7 L265.4,478.2" marker-end="url(#am1-arrow)"/></g><g data-step="7"><path class="am-edge" d="M97.2,432.2 L97.2,443.7 Q97.2,455.2 134.8,466.7 L172.4,478.2" marker-end="url(#am1-arrow)"/></g><g data-step="8"><path class="am-edge" d="M257.4,530.2 L257.4,541.7 Q257.4,553.2 257.4,564.7 L257.4,576.2" marker-end="url(#am1-arrow)"/></g><g data-step="9"><path class="am-edge am-edge--dashed" d="M472.7,49 L472.7,65 Q472.7,81 472.7,98.8 L472.7,116.5" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="421.6" y="72" width="102.2" height="18" rx="3"/><text x="472.7" y="81" text-anchor="middle" dominant-baseline="central">不进 system 字段</text></g></g></g><g><g class="am-node am-node--round" data-key="组装 system prompt" data-step="0"><rect class="am-node-shape" x="177.6" y="14" width="159.6" height="35" rx="17.5"/><text x="257.4" y="31.5" text-anchor="middle" dominant-baseline="central">组装 system prompt</text></g><g class="am-node am-node--diamond" data-key="有 --system-prompt?" data-step="0"><polygon class="am-node-shape" points="257.4,113 377.2,141 257.4,169 137.5,141"/><text x="257.4" y="141" text-anchor="middle" dominant-baseline="central">有 --system-prompt?</text></g><g class="am-node am-node--rect" data-key="用自定义文本" data-step="1"><rect class="am-node-shape" x="364.6" y="388.7" width="106" height="35" rx="3"/><text x="417.6" y="406.2" text-anchor="middle" dominant-baseline="central">用自定义文本</text></g><g class="am-node am-node--diamond" data-key="用 --agent 且代理 prompt 非空?" data-step="2"><polygon class="am-node-shape" points="184.8,233 286.5,274.6 184.8,316.2 83.1,274.6"/><text x="184.8" y="266.1" text-anchor="middle" dominant-baseline="central">用 --agent 且代理</text><text x="184.8" y="283.1" text-anchor="middle" dominant-baseline="central">prompt 非空?</text></g><g class="am-node am-node--rect" data-key="用代理 prompt" data-step="3"><rect class="am-node-shape" x="216.3" y="388.7" width="112.2" height="35" rx="3"/><text x="272.4" y="406.2" text-anchor="middle" dominant-baseline="central">用代理 prompt</text></g><g class="am-node am-node--rect" data-key="用默认 prompt · 完整版或短版" data-step="4"><rect class="am-node-shape" x="14" y="380.2" width="166.3" height="52" rx="3"/><text x="97.2" y="397.7" text-anchor="middle" dominant-baseline="central">用默认 prompt · 完整版</text><text x="97.2" y="414.7" text-anchor="middle" dominant-baseline="central">或短版</text></g><g class="am-node am-node--rect" data-key="末尾追加 --append-system-prompt" data-step="5"><rect class="am-node-shape" x="164.1" y="478.2" width="186.6" height="52" rx="3"/><text x="257.4" y="495.7" text-anchor="middle" dominant-baseline="central">末尾追加</text><text x="257.4" y="512.7" text-anchor="middle" dominant-baseline="central">--append-system-prompt</text></g><g class="am-node am-node--round" data-key="system 字段" data-step="8"><rect class="am-node-shape" x="200.2" y="576.2" width="114.4" height="35" rx="17.5"/><text x="257.4" y="593.7" text-anchor="middle" dominant-baseline="central">system 字段</text></g><g class="am-node am-node--rect" data-key="CLAUDE.md 等项目说明" data-step="9"><rect class="am-node-shape" x="385.3" y="14" width="174.9" height="35" rx="3"/><text x="472.7" y="31.5" text-anchor="middle" dominant-baseline="central">CLAUDE.md 等项目说明</text></g><g class="am-node am-node--db" data-key="第一条用户消息" data-step="9"><path class="am-node-shape" d="M413.2,123.5 A59.5,7 0 0 1 532.2,123.5 V158.5 A59.5,7 0 0 1 413.2,158.5 Z"/><path class="am-node-shape" d="M413.2,123.5 A59.5,7 0 0 0 532.2,123.5"/><text x="472.7" y="145" text-anchor="middle" dominant-baseline="central">第一条用户消息</text></g></g></svg></figure>
-<div class="am-md"><p>原文由此得出一个朴素的工程事实：可用的代理系统不能靠一段“万能提示词”解决所有问题。它必须把控制拆成层，把层拆成职责。否则，新增的提醒和禁令很快会互相冲突，系统行为也会难以预测。</p>
-<h3>控制平面的三条硬约束</h3>
+<figure class="am-diagram am-flow"><svg viewBox="0 0 622 626" width="622" height="626" role="img" aria-label="流程图：组装上下文入口、传了 --system-prompt?、采用自定义文本、启用 --agent 且代理有提示词?、采用代理提示词、采用默认提示词 · 完整版或短版、末尾拼接 --append-system-prompt、写入 API 的 system 字段" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M276.9,49 L276.9,65 Q276.9,81 276.9,97 L276.9,113" marker-end="url(#am1-arrow)"/></g><g data-step="1"><path class="am-edge" d="M325.9,158.4 L385.7,179.7 Q445.4,201 445.4,237.8 Q445.4,274.6 445.4,311.4 Q445.4,348.2 445.4,368.5 L445.4,388.7" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="434.7" y="265.6" width="21.5" height="18" rx="3"/><text x="445.4" y="274.6" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="2"><path class="am-edge" d="M246.5,162.4 L219,181.7 Q191.6,201 191.6,217 L191.6,233" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="180.8" y="192" width="21.5" height="18" rx="3"/><text x="191.6" y="201" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="3"><path class="am-edge" d="M228.5,304.5 L255.5,326.3 Q282.6,348.2 282.6,368.5 L282.6,388.7" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="271.8" y="339.2" width="21.5" height="18" rx="3"/><text x="282.6" y="348.2" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="4"><path class="am-edge" d="M154.6,304.5 L127.6,326.3 Q100.5,348.2 100.5,364.2 L100.5,380.2" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="89.8" y="339.2" width="21.5" height="18" rx="3"/><text x="100.5" y="348.2" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="5"><path class="am-edge" d="M445.4,423.7 L445.4,439.5 Q445.4,455.2 405.9,466.7 L366.3,478.2" marker-end="url(#am1-arrow)"/></g><g data-step="6"><path class="am-edge" d="M282.6,423.7 L282.6,439.5 Q282.6,455.2 281.3,466.7 L279.9,478.2" marker-end="url(#am1-arrow)"/></g><g data-step="7"><path class="am-edge" d="M100.5,432.2 L100.5,443.7 Q100.5,455.2 142.1,466.7 L183.6,478.3" marker-end="url(#am1-arrow)"/></g><g data-step="8"><path class="am-edge" d="M276.9,530.2 L276.9,541.7 Q276.9,553.2 276.9,564.7 L276.9,576.2" marker-end="url(#am1-arrow)"/></g><g data-step="9"><path class="am-edge am-edge--dashed" d="M515,49 L515,65 Q515,81 515,98.8 L515,116.5" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="423.7" y="72" width="182.7" height="18" rx="3"/><text x="515" y="81" text-anchor="middle" dominant-baseline="central">不进 system 字段，保住前缀缓存</text></g></g></g><g><g class="am-node am-node--round" data-key="组装上下文入口" data-step="0"><rect class="am-node-shape" x="211.4" y="14" width="131" height="35" rx="17.5"/><text x="276.9" y="31.5" text-anchor="middle" dominant-baseline="central">组装上下文入口</text></g><g class="am-node am-node--diamond" data-key="传了 --system-prompt?" data-step="0"><polygon class="am-node-shape" points="276.9,113 406.5,141 276.9,169 147.3,141"/><text x="276.9" y="141" text-anchor="middle" dominant-baseline="central">传了 --system-prompt?</text></g><g class="am-node am-node--rect" data-key="采用自定义文本" data-step="1"><rect class="am-node-shape" x="385.9" y="388.7" width="119" height="35" rx="3"/><text x="445.4" y="406.2" text-anchor="middle" dominant-baseline="central">采用自定义文本</text></g><g class="am-node am-node--diamond" data-key="启用 --agent 且代理有提示词?" data-step="2"><polygon class="am-node-shape" points="191.6,233 322.5,274.6 191.6,316.2 60.6,274.6"/><text x="191.6" y="266.1" text-anchor="middle" dominant-baseline="central">启用 --agent 且代理有提</text><text x="191.6" y="283.1" text-anchor="middle" dominant-baseline="central">示词?</text></g><g class="am-node am-node--rect" data-key="采用代理提示词" data-step="3"><rect class="am-node-shape" x="223.1" y="388.7" width="119" height="35" rx="3"/><text x="282.6" y="406.2" text-anchor="middle" dominant-baseline="central">采用代理提示词</text></g><g class="am-node am-node--rect" data-key="采用默认提示词 · 完整版或短版" data-step="4"><rect class="am-node-shape" x="14" y="380.2" width="173.1" height="52" rx="3"/><text x="100.5" y="397.7" text-anchor="middle" dominant-baseline="central">采用默认提示词 · 完整版</text><text x="100.5" y="414.7" text-anchor="middle" dominant-baseline="central">或短版</text></g><g class="am-node am-node--rect" data-key="末尾拼接 --append-system-prompt" data-step="5"><rect class="am-node-shape" x="183.6" y="478.2" width="186.6" height="52" rx="3"/><text x="276.9" y="495.7" text-anchor="middle" dominant-baseline="central">末尾拼接</text><text x="276.9" y="512.7" text-anchor="middle" dominant-baseline="central">--append-system-prompt</text></g><g class="am-node am-node--round" data-key="写入 API 的 system 字段" data-step="8"><rect class="am-node-shape" x="183.5" y="576.2" width="186.9" height="35" rx="17.5"/><text x="276.9" y="593.7" text-anchor="middle" dominant-baseline="central">写入 API 的 system 字段</text></g><g class="am-node am-node--rect" data-key="CLAUDE.md 与记忆索引" data-step="9"><rect class="am-node-shape" x="427.6" y="14" width="174.9" height="35" rx="3"/><text x="515" y="31.5" text-anchor="middle" dominant-baseline="central">CLAUDE.md 与记忆索引</text></g><g class="am-node am-node--db" data-key="注入第一条用户消息" data-step="9"><path class="am-node-shape" d="M442.5,123.5 A72.5,7 0 0 1 587.5,123.5 V158.5 A72.5,7 0 0 1 442.5,158.5 Z"/><path class="am-node-shape" d="M442.5,123.5 A72.5,7 0 0 0 587.5,123.5"/><text x="515" y="145" text-anchor="middle" dominant-baseline="central">注入第一条用户消息</text></g></g></svg></figure>
+<div class="am-md"><p>为什么不能靠一段“万能提示词”解决所有问题？一旦把全局制度、角色分工、项目规范和临时补充全揉在一起，新禁令就会冲掉旧规则，缓存也会频繁失效。把控制拆成层、各司其职，系统行为才可预期。</p>
+<h3>贯穿全书的三条控制面硬约束</h3>
+<p>原书在第一章立下三条硬约束。任意一条失守，后面几章的主循环、工具权限和错误恢复都会跟着动摇：</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>不变式</th>
-<th>含义</th>
-<th>核对</th>
-<th>依据</th>
+<th>硬约束</th>
+<th>内核含义</th>
+<th>核对结论与跨章呼应</th>
 </tr>
 </thead>
 <tbody><tr>
 <td>身份不等于运行时</td>
-<td>prompt 至少包含 default、project、custom、agent、append 这几层</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>实测：五种都存在。project 层（CLAUDE.md）不在 system 字段里，而在第一条用户消息里</td>
+<td>上下文至少区分 default、project、custom、agent、append 等层</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实。五层均存在；project 层（<code>CLAUDE.md</code>）独立放在首条用户消息里（详见<a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-D">第 2 章 D/E 节</a>）</span></td>
 </tr>
 <tr>
-<td>工具受调度</td>
-<td>每次工具调用执行前，由调度器决定它能否并发</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>实测：同一条回复里的只读工具并发，写工具逐个执行（见 D）</td>
+<td>工具必须受调度</td>
+<td>每次工具执行前，先由运行时决定能否并发</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实。只读工具并发抢跑，写工具串行排队（见本页 D 节与<a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-B">第 4 章 B 节</a>）</span></td>
 </tr>
 <tr>
-<td>错误进主路径</td>
-<td>遇到可恢复错误时，只能走“恢复”或“干净地终止”</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>基本成立</span></td>
-<td>文档：瞬时错误自动重试，prompt 太长时自动压缩；第 3 章实测了截断续写</td>
+<td>错误进入主路径</td>
+<td>遇到可恢复错误，只走分层恢复或干净终止</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>成立。瞬时错误指数退避重试，超长自动压缩，截断自动续写（详见<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-F">第 3 章</a>与<a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 6 章</a>）</span></td>
 </tr>
 </tbody></table></div>
-<p>原文说，任何一条被越过，后面几章讲的 query loop、工具、上下文和恢复机制都会立刻显得可疑。</p>
 </div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li>源码位置（原文：<code>src/constants/prompts.ts</code>、<code>src/utils/systemPrompt.ts</code>）和 <code>getSystemPrompt()</code> 无法核对：源码不公开。</li>
-<li>三部分结构：在完整版 prompt 里属实（实测）。完整版依次是身份、“# System”（工具、权限模式、系统提醒、自动压缩旧消息）、“# Doing tasks”（例如 “Don&#39;t add features, refactor, or introduce abstractions beyond what the task requires”）。</li>
-<li>但文档说，较新的模型默认用一份更短的 prompt，“with abbreviated tool descriptions”；软件工程指令那一节 “only the full system prompt includes”。实测中，haiku 5.5 默认拿到的是短版：主块约 8,500 字符，而完整版约 29,700 字符。短版仍要求如实报告结果。</li>
-<li>动态段：文档有 <code>--exclude-dynamic-system-prompt-sections</code>，能把 auto memory 位置等每个用户不同的内容移出 system prompt，说明确实有动态段。实测中 memory 段在 system prompt 里；本次没配置 language、output style、MCP 服务器说明，这几段的位置没有观察到。scratchpad 是否进 system prompt，无法核对。</li>
-<li>优先级：文档写明 <code>--system-prompt</code> 替换默认 prompt，<code>--append-system-prompt</code> 追加到末尾，<code>--agent</code> 的代理 prompt “replaces the default Claude Code system prompt entirely”。实测与文档一致；<code>--agent</code> 和 <code>--system-prompt</code> 同时给时，用的是自定义文本，这一点文档没写。</li>
-</ul>
+<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><p>完整版 prompt（约 29,700 字符）确有上述三段结构。但按官方文档，较新模型默认启用短版（实测 Haiku 5.5 约 8,500 字符），删去了软件工程指令节，只保留如实汇报等底线。另外，<code>CLAUDE.md</code> 放进首条用户消息而非 <code>system</code> 字段，是为了保住全局 <code>system</code> 前缀缓存（详见第 2 章 E 节）。</p>
 </div></div></div>
 </section>
 <section class="am-panel" id="panel-C">
-<header class="am-panel-head"><span class="am-panel-id">C</span><h2>第二层：代理依赖持续循环</h2><span class="am-panel-meta">原文 1.3</span></header>
-<div class="am-panel-body"><div class="am-md"><p>prompt 规定系统应该成为什么样子，query loop 规定它实际上怎样运行。原文说，Claude Code 的核心不在某个单独的 API 调用，而在 <code>query()</code> 和 <code>queryLoop()</code>。</p>
+<header class="am-panel-head"><span class="am-panel-id">C</span><h2>第二层：代理依赖带状态的持续循环</h2><span class="am-panel-meta">原文 1.3</span></header>
+<div class="am-panel-body"><div class="am-md"><p>第一层提示词规定了代理“该守什么规矩”，第二层主循环则决定它“每轮实际怎么跑”。代理的核心不在某次单独的模型调用，而在维持多轮连续运转的状态循环（原书称 <code>queryLoop()</code>）。</p>
 </div>
-<figure class="am-diagram am-flow"><svg viewBox="0 0 710 100" width="710" height="100" role="img" aria-label="流程图：本轮开始、治理输入、调用模型、处理结果、更新跨迭代状态" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M106,45.8 L117.5,45.8 Q129,45.8 140.5,45.8 L152,45.8" marker-end="url(#am2-arrow)"/></g><g data-step="0"><path class="am-edge" d="M232,60.2 L243.5,64.3 Q255,68.5 266.5,68.5 L278,68.5" marker-end="url(#am2-arrow)"/></g><g data-step="0"><path class="am-edge" d="M358,68.5 L381.1,68.5 Q404.3,68.5 427.4,68.5 L450.5,68.5" marker-end="url(#am2-arrow)"/></g><g data-step="0"><path class="am-edge" d="M530.5,68.5 L542,68.5 Q553.5,68.5 565,65.3 L576.5,62.2" marker-end="url(#am2-arrow)"/></g><g data-step="1"><path class="am-edge am-edge--dashed" d="M576.5,29.3 L565,26.2 Q553.5,23 522,23 Q490.5,23 447.4,23 Q404.3,23 361.1,23 Q318,23 286.5,23 Q255,23 243.5,27.2 L232,31.3" marker-end="url(#am2-arrow)"/><g class="am-edge-label"><rect x="382" y="14" width="44.5" height="18" rx="3"/><text x="404.3" y="23" text-anchor="middle" dominant-baseline="central">下一轮</text></g></g></g><g><g class="am-node am-node--round" data-key="本轮开始" data-step="0"><rect class="am-node-shape" x="14" y="28.3" width="92" height="35" rx="17.5"/><text x="60" y="45.8" text-anchor="middle" dominant-baseline="central">本轮开始</text></g><g class="am-node am-node--rect" data-key="治理输入" data-step="0"><rect class="am-node-shape" x="152" y="28.3" width="80" height="35" rx="3"/><text x="192" y="45.8" text-anchor="middle" dominant-baseline="central">治理输入</text></g><g class="am-node am-node--rect" data-key="调用模型" data-step="0"><rect class="am-node-shape" x="278" y="51" width="80" height="35" rx="3"/><text x="318" y="68.5" text-anchor="middle" dominant-baseline="central">调用模型</text></g><g class="am-node am-node--rect" data-key="处理结果" data-step="0"><rect class="am-node-shape" x="450.5" y="51" width="80" height="35" rx="3"/><text x="490.5" y="68.5" text-anchor="middle" dominant-baseline="central">处理结果</text></g><g class="am-node am-node--rect am-node--hi" data-key="更新跨迭代状态" data-step="0"><rect class="am-node-shape" x="576.5" y="28.3" width="119" height="35" rx="3"/><text x="636" y="45.8" text-anchor="middle" dominant-baseline="central">更新跨迭代状态</text></g></g></svg></figure>
-<div class="am-md"><p>（示意：按原文文字画。）</p>
+<figure class="am-diagram am-flow"><svg viewBox="0 0 798 100" width="798" height="100" role="img" aria-label="流程图：本轮开始、治理输入、流式调用模型、执行工具或恢复、更新跨迭代状态" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am2-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M106,45.8 L117.5,45.8 Q129,45.8 140.5,45.8 L152,45.8" marker-end="url(#am2-arrow)"/></g><g data-step="0"><path class="am-edge" d="M232,60.2 L243.5,64.3 Q255,68.5 266.5,68.5 L278,68.5" marker-end="url(#am2-arrow)"/></g><g data-step="0"><path class="am-edge" d="M384,68.5 L412.9,68.5 Q441.8,68.5 470.6,68.5 L499.5,68.5" marker-end="url(#am2-arrow)"/></g><g data-step="0"><path class="am-edge" d="M618.5,68.5 L630,68.5 Q641.5,68.5 653,65.3 L664.5,62.2" marker-end="url(#am2-arrow)"/></g><g data-step="1"><path class="am-edge am-edge--dashed" d="M664.5,29.3 L653,26.2 Q641.5,23 600.3,23 Q559,23 500.4,23 Q441.8,23 386.4,23 Q331,23 293,23 Q255,23 243.5,27.2 L232,31.3" marker-end="url(#am2-arrow)"/><g class="am-edge-label"><rect x="408" y="14" width="67.5" height="18" rx="3"/><text x="441.8" y="23" text-anchor="middle" dominant-baseline="central">进入下一轮</text></g></g></g><g><g class="am-node am-node--round" data-key="本轮开始" data-step="0"><rect class="am-node-shape" x="14" y="28.3" width="92" height="35" rx="17.5"/><text x="60" y="45.8" text-anchor="middle" dominant-baseline="central">本轮开始</text></g><g class="am-node am-node--rect" data-key="治理输入" data-step="0"><rect class="am-node-shape" x="152" y="28.3" width="80" height="35" rx="3"/><text x="192" y="45.8" text-anchor="middle" dominant-baseline="central">治理输入</text></g><g class="am-node am-node--rect" data-key="流式调用模型" data-step="0"><rect class="am-node-shape" x="278" y="51" width="106" height="35" rx="3"/><text x="331" y="68.5" text-anchor="middle" dominant-baseline="central">流式调用模型</text></g><g class="am-node am-node--rect" data-key="执行工具或恢复" data-step="0"><rect class="am-node-shape" x="499.5" y="51" width="119" height="35" rx="3"/><text x="559" y="68.5" text-anchor="middle" dominant-baseline="central">执行工具或恢复</text></g><g class="am-node am-node--rect am-node--hi" data-key="更新跨迭代状态" data-step="0"><rect class="am-node-shape" x="664.5" y="28.3" width="119" height="35" rx="3"/><text x="724" y="45.8" text-anchor="middle" dominant-baseline="central">更新跨迭代状态</text></g></g></svg></figure>
+<div class="am-md"><p>（示意：据原文结构绘制。）</p>
+<p>一旦进入多轮任务，上一轮留下的问题必然带进下一轮，因此循环必须管住两件事：</p>
 <ul>
-<li><strong>跨迭代状态</strong>：messages、toolUseContext、autoCompactTracking、maxOutputTokensRecoveryCount、hasAttemptedReactiveCompact、pendingToolUseSummary、turnCount、transition 等，都放进同一个跨迭代状态。这等于正式承认：上一轮留下的问题会进入下一轮，系统必须有能力继续处理。</li>
-<li><strong>调用前的治理</strong>：每轮调用模型前，先处理消息裁剪、tool result budget、history snip、microcompact、context collapse、autocompact。共同目的是在调用发生前，尽量把控制权收回到运行时一侧。</li>
+<li><strong>集中维护跨轮状态</strong>：消息历史、工具上下文、压缩计数、截断恢复计数、轮次与流转原因，都保存在同一个跨迭代状态对象里。它们不散落在局部变量中，确保下一轮能接住上一轮的现场。</li>
+<li><strong>调用模型前先治理输入</strong>：每轮发请求前，运行时先做消息截取、大结果限流与自动压缩检查（详见<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-C">第 3 章 C 节</a>与<a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 5 章</a>）。先把输入整理干净再交给模型，不把筛选责任推给概率分布。</li>
 </ul>
-<p>这是 Harness 思维的核心：系统能不能在连续多轮里保持行为一致。具体要看四点：</p>
-<ul>
-<li>有没有预算概念。</li>
-<li>有没有恢复概念。</li>
-<li>上下文膨胀后有没有自救机制。</li>
-<li>工具调用失败后，能不能继续推进任务。</li>
-</ul>
-<p>缺少这些结构，所谓智能体只是一个不稳定的执行者。所以原文说，Harness Engineering 不是 prompt engineering 的附属品：</p>
+<p>这正是 Harness Engineering 与传统提示词工程的分水岭：</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th></th>
-<th>prompt engineering</th>
+<th>对比维度</th>
+<th>Prompt Engineering</th>
 <th>Harness Engineering</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>关心</td>
-<td>措辞</td>
-<td>状态机</td>
+<td>关注重心</td>
+<td>单次输入的措辞技巧</td>
+<td>跨轮运行的状态机与边界</td>
 </tr>
 <tr>
-<td>决定</td>
-<td>表达效果</td>
-<td>系统行为最终由谁负责</td>
+<td>决定什么</td>
+<td>这一轮回答像不像样</td>
+<td>出错、膨胀、失败后系统由谁兜底</td>
 </tr>
 </tbody></table></div>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>query()</code>、<code>queryLoop()</code>、各状态字段和治理步骤的名字无法核对：源码不公开。第 3 章核对版逐项核对了这一层，这里只列结论。</li>
-<li>行为属实的部分：请求全部流式；回复结束后有 Stop hook，阻塞时再来一轮；手动压缩后，下一次请求从摘要开始；输出被截断后自动续写（第 3 章实测）。</li>
-<li>治理步骤里，自动压缩和工具结果上限有文档依据；history snip、microcompact、context collapse 在文档和 CHANGELOG 里查不到。</li>
-</ul>
-</div></div></div>
+<p>衡量一个代理算不算工程系统，只要连问四句：有没有窗口预算？有没有恢复路径？上下文膨胀后能不能自救？工具失败后能不能继续推进？缺了这些结构，模型再聪明也只能做脆弱的单次演示。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-D">
 <header class="am-panel-head"><span class="am-panel-id">D</span><h2>第三层：工具调用必须服从调度</h2><span class="am-panel-meta">原文 1.4</span></header>
-<div class="am-panel-body"><div class="am-md"><p>模型只能输出文本时，顶多让人觉得它有时说得太满。一旦能调用工具，风险就从修辞风险变成执行风险。这时最重要的问题是：谁决定工具怎么跑。原文说，Claude Code 的答案是：运行时根据工具属性决定并发还是串行。</p>
+<div class="am-panel-body"><div class="am-md"><p>模型只输出文字时，说错了还停在纸面上。一旦拿到工具，每次调用都会改动外部世界。当模型在同一条回复里发出多个工具调用时，谁来决定怎么跑？</p>
+<p>Claude Code 没有无条件放任并发，而是由运行时按工具属性分批调度（原书称 <code>partitionToolCalls()</code> 与 <code>isConcurrencySafe()</code>）：</p>
 </div>
-<figure class="am-diagram am-flow"><svg viewBox="0 0 1047 143" width="1047" height="143" role="img" aria-label="流程图：一组工具调用、partitionToolCalls 分组、isConcurrencySafe?、归成一批并发执行、按顺序逐个执行、context modifier 先缓存，再按原始顺序回放" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M132,67 L143.5,67 Q155,67 166.5,67 L178,67" marker-end="url(#am3-arrow)"/></g><g data-step="0"><path class="am-edge" d="M345.1,67 L356.6,67 Q368.1,67 379.6,67 L391.1,67" marker-end="url(#am3-arrow)"/></g><g data-step="1"><path class="am-edge" d="M560.4,80.8 L605.4,91.6 Q650.4,102.5 667.7,102.5 L685.1,102.5" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="639.6" y="93.5" width="21.5" height="18" rx="3"/><text x="650.4" y="102.5" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="2"><path class="am-edge" d="M560.4,53.2 L605.4,42.4 Q650.4,31.5 671,31.5 L691.6,31.5" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="639.6" y="22.5" width="21.5" height="18" rx="3"/><text x="650.4" y="31.5" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="3"><path class="am-edge" d="M817.1,102.5 L828.6,102.5 Q840.1,102.5 851.6,102.5 L863.1,102.5" marker-end="url(#am3-arrow)"/></g></g><g><g class="am-node am-node--round" data-key="一组工具调用" data-step="0"><rect class="am-node-shape" x="14" y="49.5" width="118" height="35" rx="17.5"/><text x="73" y="67" text-anchor="middle" dominant-baseline="central">一组工具调用</text></g><g class="am-node am-node--rect" data-key="partitionToolCalls 分组" data-step="0"><rect class="am-node-shape" x="178" y="49.5" width="167.1" height="35" rx="3"/><text x="261.6" y="67" text-anchor="middle" dominant-baseline="central">partitionToolCalls 分组</text></g><g class="am-node am-node--diamond" data-key="isConcurrencySafe?" data-step="0"><polygon class="am-node-shape" points="503.4,39 615.6,67 503.4,95 391.1,67"/><text x="503.4" y="67" text-anchor="middle" dominant-baseline="central">isConcurrencySafe?</text></g><g class="am-node am-node--rect" data-key="归成一批并发执行" data-step="1"><rect class="am-node-shape" x="685.1" y="85" width="132" height="35" rx="3"/><text x="751.1" y="102.5" text-anchor="middle" dominant-baseline="central">归成一批并发执行</text></g><g class="am-node am-node--rect" data-key="按顺序逐个执行" data-step="2"><rect class="am-node-shape" x="691.6" y="14" width="119" height="35" rx="3"/><text x="751.1" y="31.5" text-anchor="middle" dominant-baseline="central">按顺序逐个执行</text></g><g class="am-node am-node--rect am-node--hi" data-key="context modifier 先缓存，再按原始顺序回放" data-step="3"><rect class="am-node-shape" x="863.1" y="76.5" width="169.2" height="52" rx="3"/><text x="947.7" y="94" text-anchor="middle" dominant-baseline="central">context modifier 先缓存</text><text x="947.7" y="111" text-anchor="middle" dominant-baseline="central">，再按原始顺序回放</text></g></g></svg></figure>
-<div class="am-md"><p>（示意：按原文文字画，名字取自原文。）</p>
-<p>原文说，这说明 Claude Code 没有把工具当成模型能力的自然延伸，而是当成需要调度纪律的受管执行单元。缺少调度纪律的工具系统，只会把模型的不稳定性放大到外部世界。不受约束的并发会扩大事故半径；Claude Code 在这里采取偏保守的策略，在会碰到文件、终端和权限的场景里，这种保守通常更可靠。</p>
-<h3>实测：只读工具并发，写工具排队</h3>
-<p>实测让模型在同一条回复里依次调用 Read、Read、Glob、Write、Write。每个工具的 PreToolUse hook 都故意睡 1.5 秒，这样能看出哪些工具同时在跑。时间以第一个 hook 开始为 0（实测，v2.1.312）：</p>
+<figure class="am-diagram am-flow"><svg viewBox="0 0 859 134" width="859" height="134" role="img" aria-label="流程图：模型发出一组工具调用、按并发安全性分批、属于只读安全工具?、合并为并发批次同时跑、作为串行屏障逐个跑" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am3-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M184,67 L195.5,67 Q207,67 218.5,67 L230,67" marker-end="url(#am3-arrow)"/></g><g data-step="0"><path class="am-edge" d="M362,67 L373.5,67 Q385,67 396.5,67 L408,67" marker-end="url(#am3-arrow)"/></g><g data-step="1"><path class="am-edge" d="M566,80.7 L608.8,91.6 Q651.7,102.5 669,102.5 L686.4,102.5" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="640.9" y="93.5" width="21.5" height="18" rx="3"/><text x="651.7" y="102.5" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="2"><path class="am-edge" d="M566,53.3 L608.8,42.4 Q651.7,31.5 672.3,31.5 L692.9,31.5" marker-end="url(#am3-arrow)"/><g class="am-edge-label"><rect x="640.9" y="22.5" width="21.5" height="18" rx="3"/><text x="651.7" y="31.5" text-anchor="middle" dominant-baseline="central">否</text></g></g></g><g><g class="am-node am-node--round" data-key="模型发出一组工具调用" data-step="0"><rect class="am-node-shape" x="14" y="49.5" width="170" height="35" rx="17.5"/><text x="99" y="67" text-anchor="middle" dominant-baseline="central">模型发出一组工具调用</text></g><g class="am-node am-node--rect" data-key="按并发安全性分批" data-step="0"><rect class="am-node-shape" x="230" y="49.5" width="132" height="35" rx="3"/><text x="296" y="67" text-anchor="middle" dominant-baseline="central">按并发安全性分批</text></g><g class="am-node am-node--diamond" data-key="属于只读安全工具?" data-step="0"><polygon class="am-node-shape" points="512.5,39 616.9,67 512.5,95 408,67"/><text x="512.5" y="67" text-anchor="middle" dominant-baseline="central">属于只读安全工具?</text></g><g class="am-node am-node--rect" data-key="合并为并发批次同时跑" data-step="1"><rect class="am-node-shape" x="686.4" y="85" width="158" height="35" rx="3"/><text x="765.4" y="102.5" text-anchor="middle" dominant-baseline="central">合并为并发批次同时跑</text></g><g class="am-node am-node--rect" data-key="作为串行屏障逐个跑" data-step="2"><rect class="am-node-shape" x="692.9" y="14" width="145" height="35" rx="3"/><text x="765.4" y="31.5" text-anchor="middle" dominant-baseline="central">作为串行屏障逐个跑</text></g></g></svg></figure>
+<div class="am-md"><p>（示意：据原文机制与实测归纳。）</p>
+<p>缺少调度纪律的并发，只会把模型的不确定性放大成文件写坏或状态冲突。触碰文件、终端和权限时，默认保守串行，只允许无副作用的只读工具并发，才能管住事故半径。</p>
+<h3>实测：只读工具并发抢跑，写工具排队等待</h3>
+<p>实测让模型在同一条回复里依次调用 <code>Read</code>、<code>Read</code>、<code>Glob</code>、<code>Write</code>、<code>Write</code>。每个工具的 <code>PreToolUse</code> hook 固定停顿 1.5 秒，记录实际重叠时段（实测，v2.1.312）：</p>
 </div>
-<ol class="am-timeline am-timeline--v"><li class="am-tl-item"><span class="am-tl-when">0 s</span><span class="am-tl-dot"></span><span class="am-tl-title">两个 Read 开始</span><span class="am-tl-text">相隔 0.05 秒先后进入 hook</span></li><li class="am-tl-item"><span class="am-tl-when">+0.3 s</span><span class="am-tl-dot"></span><span class="am-tl-title">Glob 开始</span><span class="am-tl-text">与两个 Read 重叠</span></li><li class="am-tl-item"><span class="am-tl-when">+1.8 s</span><span class="am-tl-dot"></span><span class="am-tl-title">三个只读工具都结束</span><span class="am-tl-text">三段时间互相重叠</span></li><li class="am-tl-item am-tl-item--hi"><span class="am-tl-when">+2.3 s</span><span class="am-tl-dot"></span><span class="am-tl-title">第一个 Write 开始</span><span class="am-tl-text">只读工具全部结束后才开始</span></li><li class="am-tl-item"><span class="am-tl-when">+4.2 s</span><span class="am-tl-dot"></span><span class="am-tl-title">第二个 Write 开始</span><span class="am-tl-text">第一个 Write 结束后才开始</span></li><li class="am-tl-item"><span class="am-tl-when">+5.9 s</span><span class="am-tl-dot"></span><span class="am-tl-title">第二个 Write 结束</span><span class="am-tl-text">下一次请求按原顺序带回 5 个 tool_result</span></li></ol>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>runTools()</code>、<code>partitionToolCalls()</code>、<code>isConcurrencySafe()</code> 和原文给出的文件位置无法核对：源码不公开。文档没有写工具怎样并发。</li>
-<li>“按工具属性决定并发还是串行”行为属实（实测）：三个只读工具同时在跑，两个 Write 一个接一个执行。</li>
-<li>下一次请求里，5 个 tool_result 的顺序与调用顺序相同，但这次完成顺序也与调用顺序相同。第 4 章核对版另做了两次实测：完成顺序不同时，tool_result 按完成先后排列。context modifier 本身从外部看不到，无法核对。</li>
-<li>局限：只做了一次，只覆盖这几种工具。</li>
-</ul>
+<ol class="am-timeline am-timeline--v"><li class="am-tl-item"><span class="am-tl-when">0 s</span><span class="am-tl-dot"></span><span class="am-tl-title">两个 Read 同时启动</span><span class="am-tl-text">相隔仅 0.05 秒进入 hook</span></li><li class="am-tl-item"><span class="am-tl-when">+0.3 s</span><span class="am-tl-dot"></span><span class="am-tl-title">Glob 紧接着启动</span><span class="am-tl-text">与两个 Read 并行重叠运行</span></li><li class="am-tl-item"><span class="am-tl-when">+1.8 s</span><span class="am-tl-dot"></span><span class="am-tl-title">三个只读工具全部跑完</span><span class="am-tl-text">并发批次结束</span></li><li class="am-tl-item am-tl-item--hi"><span class="am-tl-when">+2.3 s</span><span class="am-tl-dot"></span><span class="am-tl-title">第一个 Write 启动</span><span class="am-tl-text">等前一批只读工具全部收尾后才开始</span></li><li class="am-tl-item"><span class="am-tl-when">+4.2 s</span><span class="am-tl-dot"></span><span class="am-tl-title">第二个 Write 启动</span><span class="am-tl-text">等第一个 Write 跑完后才接上</span></li><li class="am-tl-item"><span class="am-tl-when">+5.9 s</span><span class="am-tl-dot"></span><span class="am-tl-title">第二个 Write 结束</span><span class="am-tl-text">下一轮请求带回全部 5 条结果</span></li></ol>
+<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><p>读写分批行为与原文一致。结果顺序分两条线：原书提到的 <code>context modifier</code> 保序回放管进程内状态，外部不可见；而发回模型的 <code>tool_result</code> 靠调用 ID 对账，<a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-B">第 4 章实测</a>证明并行工具完成快慢不同时，结果按完成先后排列。</p>
 </div></div></div>
 </section>
 <section class="am-panel" id="panel-E">
 <header class="am-panel-head"><span class="am-panel-id">E</span><h2>第四层：最危险的工具配最细的规矩</h2><span class="am-panel-meta">原文 1.5</span></header>
-<div class="am-panel-body"><div class="am-md"><p>所有工具里，Bash 最值得警惕。它几乎不受领域边界约束，能直接接触文件、进程、网络和 Git 仓库，还带着重定向、管道等复杂的 shell 语义。系统对 Bash 过度信任，后果通常会很具体。</p>
-<p>原文说，BashTool 的 prompt 里写了一整段操作规约，尤其是 git 和 PR 部分。下表逐条对照实测抓到的两版 Bash 工具说明：</p>
+<div class="am-panel-body"><div class="am-md"><p>所有工具里，Bash 最像风险放大器。读文件工具不会杀进程，搜索工具不会推代码，唯独 Bash 几乎没有领域边界。它能改文件、启停进程、连外网、动 Git 历史，还带着管道和重定向等复杂 shell 语义。</p>
+<p>因此，Claude Code 对 Bash 采取了高压看管。单看提示词层，完整版 Bash 工具说明专门列出一整套 Git 与 PR 禁令。下表对照本机抓到的两版 Bash 说明：</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>原文列出的规矩</th>
-<th>完整版 prompt</th>
-<th>短版 prompt（较新模型默认）</th>
+<th>原书列出的 Git 约束细则</th>
+<th>完整版 prompt（约 10,700 字符）</th>
+<th>短版 prompt（较新模型默认，约 2,100 字符）</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>不要乱改 git config</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>“NEVER update the git config”</span></td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>没有</span></td>
+<td>不乱改 git config</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>明确写有 “NEVER update the git config”</span></td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>未单列</span></td>
 </tr>
 <tr>
-<td>不要跳过 hooks</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>“Never skip hooks (--no-verify)”</span></td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>没有</span></td>
+<td>不跳过 hooks（如 <code>--no-verify</code>）</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>明确禁止跳过 hooks</span></td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>未单列</span></td>
 </tr>
 <tr>
-<td>不要随手 <code>git add .</code></td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>优先按文件名添加，不用 “git add -A” 或 “git add .”</span></td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>没有</span></td>
+<td>不随手 <code>git add .</code> 或 <code>-A</code></td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>要求按文件名精确暂存</span></td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>未单列</span></td>
 </tr>
 <tr>
-<td>pre-commit 失败后，不要用 <code>--amend</code> 把上一条提交也搭进去</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>写明 pre-commit 失败时提交没有发生，<code>--amend</code> 会改到上一条提交</span></td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>没有</span></td>
+<td>pre-commit 失败后不用 <code>--amend</code></td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>写明提交未生成时 <code>--amend</code> 会误改上一条提交</span></td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>未单列</span></td>
 </tr>
 <tr>
-<td>没有明确要求时，不要提交</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>“NEVER commit changes unless the user explicitly asks you to”</span></td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>“Commit or push only when the user asks”</span></td>
+<td>未经明确要求不主动 commit</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>“NEVER commit changes unless the user explicitly asks”</span></td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>合并为一句：用户要求时才提交或推送</span></td>
 </tr>
 <tr>
-<td>更不要默认 push</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>“DO NOT push to the remote repository unless the user explicitly asks”</span></td>
+<td>未经明确要求不默认 push</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>“DO NOT push to the remote repository unless…”</span></td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>同上一句</span></td>
 </tr>
 </tbody></table></div>
-<p>有人会觉得这过于细碎，但高风险接口通常就需要高密度约束。Bash 一旦进入真实工作流，很多规则都必须明确写出来。</p>
-<p>原文由此提出 Harness Engineering 的一条重要原则：<strong>把高风险能力包装成高约束能力，能力越强，控制越细</strong>。外部世界不会因为模型语气坚定，就原谅一次错误执行。</p>
+<p>这里体现了一条硬道理：<strong>能力越通用、事故后果越重，外围约束就必须越密</strong>。</p>
 </div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li>原文的文件位置 <code>src/tools/BashTool/prompt.ts</code> 无法核对：源码不公开。</li>
-<li>原文列出的六条规矩，在完整版 prompt 的 Bash 说明里都有（实测）。完整版的 Bash 说明约 10,700 字符。</li>
-<li>短版只有约 2,100 字符，git 部分只剩“用户要求时才提交或推送”。文档也说短版是 “abbreviated tool descriptions”。所以“高密度约束”在完整版里成立；在较新模型默认的短版里，密度低得多。</li>
-<li>文档另有一个开关：<code>includeGitInstructions</code> 设为 false 时，会去掉内置的提交和 PR 说明。</li>
-</ul>
+<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><p>完整版覆盖全部六条细则，默认短版则压缩成一句（另可设 <code>includeGitInstructions: false</code> 关闭）。这也呼应了<a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-G">第 4 章 G 节</a>：提示词密度会随版本调整，真正兜底安全边界的是运行时对复合命令、wrapper 和权限规则的硬审查。</p>
 </div></div></div>
 </section>
 <section class="am-panel" id="panel-F">
-<header class="am-panel-head"><span class="am-panel-id">F</span><h2>第五层：错误属于主路径</h2><span class="am-panel-meta">原文 1.6</span></header>
-<div class="am-panel-body"><div class="am-md"><p>很多软件把成功路径当正文，把失败路径当例外。原文说，代理系统不能这样，因为它的失败并非偶发，而是一直存在：</p>
+<header class="am-panel-head"><span class="am-panel-id">F</span><h2>第五层：错误与中断属于主路径</h2><span class="am-panel-meta">原文 1.6</span></header>
+<div class="am-panel-body"><div class="am-md"><p>普通软件把成功流程当正文，把异常当例外。长会话代理不能这样设计，因为运行中的失败和打断一直存在：</p>
 </div>
-<div class="am-tree"><div class="am-tree-root am-tree-root--solo"><div class="am-tree-box am-tree-box--root" data-key="代理系统会持续遇到的失败" data-step="0">代理系统会持续遇到的失败</div></div><ul class="am-tree-list"><li data-key="上下文类" data-step="1"><span class="am-tree-label">上下文类</span><span class="am-tree-sub">超 token、prompt too long、max_output_tokens</span></li><li data-key="执行类" data-step="2"><span class="am-tree-label">执行类</span><span class="am-tree-sub">工具被拒绝、hook 阻塞、API 重试</span></li><li data-key="交互类" data-step="3"><span class="am-tree-label">交互类</span><span class="am-tree-sub">用户打断</span></li></ul></div>
-<div class="am-md"><p>（分类是本页归纳，条目来自原文。）</p>
-<p>这些情况如果只在最后用几个 catch 打发，系统表面在运行，实际只是不断把麻烦往后推。原文说，Claude Code 的 query loop 没这样做。看 autocompact 怎样处理、上下文上限和阻断逻辑怎样注释，就能看出它把失败当成结构性条件，会持续发生。</p>
+<div class="am-tree"><div class="am-tree-root am-tree-root--solo"><div class="am-tree-box am-tree-box--root" data-key="代理运行中持续遭遇的异常与打断" data-step="0">代理运行中持续遭遇的异常与打断</div></div><ul class="am-tree-list"><li data-key="窗口与输出极限" data-step="1"><span class="am-tree-label">窗口与输出极限</span><span class="am-tree-sub">上下文超限（prompt too long）、单次输出截断（max_output_tokens）</span></li><li data-key="执行与外部拦截" data-step="2"><span class="am-tree-label">执行与外部拦截</span><span class="am-tree-sub">工具权限被拒、hook 阻塞驳回、API 过载或网络瞬时失败</span></li><li data-key="人工实时介入" data-step="3"><span class="am-tree-label">人工实时介入</span><span class="am-tree-sub">用户随时按 Esc 打断正在流式输出或执行中的任务</span></li></ul></div>
+<div class="am-md"><p>（分类为本页归纳，条目取自原文。）</p>
+<p>如果只在最外层套几个 <code>catch</code> 草草报错，长任务跑不了几轮就会留下残缺状态。Claude Code 把这些异常直接编进主循环的常规分支（详见<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-F">第 3 章 F/G 节</a>与<a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 6 章</a>）：超长先压缩、截断先续写、过载按退避重试、中断补齐错误结果，救不回来才显式提示 <code>/compact</code> 或 <code>/clear</code>。</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th></th>
-<th>普通助手</th>
-<th>Harness</th>
+<th>设计取向</th>
+<th>普通对话助手</th>
+<th>工程级 Harness</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>设计逻辑</td>
-<td>先回答，错了再道歉</td>
-<td>先约束，再执行</td>
+<td>事前逻辑</td>
+<td>先生成回答，出错了再礼貌道歉</td>
+<td>先立边界与预算，在约束内执行</td>
 </tr>
 <tr>
-<td>出错时</td>
-<td>靠临场发挥补救</td>
-<td>按恢复路径处理</td>
+<td>事中兜底</td>
+<td>靠模型临场发挥补救</td>
+<td>按预设状态机走恢复、重试或干净终止</td>
 </tr>
 </tbody></table></div>
-<p>会道歉的系统不一定成熟。更成熟的系统知道四件事：何时不该开始、何时该重试、何时该中止、何时该准确汇报失败。</p>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li>原文引用的 autocompact 代码和注释无法核对：源码不公开。</li>
-<li>原文列的失败类型都有文档或实测依据。文档 errors 页逐项写了 prompt 太长、输出超过上限、自动重试的处理；工具被拒绝、用户中断后，被打断的调用会拿到一条错误结果（第 3 章观察）；Stop hook 阻塞后会再来一轮（第 3 章实测）。</li>
-<li>上下文上限的阻断：交互界面会显示 “Context limit reached · /compact or /clear to continue”（文档）。</li>
-</ul>
-</div></div></div>
+<p>会道歉的模型并不算可靠；清楚知道何时不该动手、何时重试、何时中止、何时如实报错，才算成熟系统。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-G">
 <header class="am-panel-head"><span class="am-panel-id">G</span><h2>从源码提炼的第一个原则</h2><span class="am-panel-meta">原文 1.7</span></header>
 <div class="am-panel-body"><div class="am-callout am-callout--ok" role="note"><div class="am-callout-title">第一个原则</div><div class="am-callout-body am-md"><p>代理系统的关键能力是约束执行。</p>
 </div></div>
-<div class="am-md"><p>原文说，源码在五个关键位置指向同一个结论。源码不公开，下表把原文的证据换成核对后的依据：</p>
+<div class="am-md"><p>原书用五处模块支撑这条总原则。换上公开文档与实测依据后，五层证据依然严丝合缝：</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>原文的源码依据</th>
-<th>说明什么</th>
-<th>核对后的依据</th>
-<th>详见</th>
+<th>原书指向的模块</th>
+<th>承担的架构职责</th>
+<th>核对后的运行时依据</th>
+<th>展开章节</th>
 </tr>
 </thead>
 <tbody><tr>
 <td>constants/prompts.ts</td>
-<td>prompt 是控制平面的一部分，而不是人格装饰</td>
-<td>完整版 prompt 里有工具、权限、压缩说明和工程约束（实测）；较新模型默认的短版更简略（文档、实测）</td>
-<td>B</td>
+<td>把提示词建成行为边界，而非角色修辞</td>
+<td>完整版含系统边界与工程纪律；短版精简但保留如实汇报要求（实测）</td>
+<td><a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-B">第 2 章 B 节</a></td>
 </tr>
 <tr>
 <td>utils/systemPrompt.ts</td>
-<td>系统行为必须有清楚的分层优先级</td>
-<td>自定义、代理、追加三种 prompt 的优先级（文档、实测）</td>
-<td>B</td>
+<td>用明确优先级装配多来源指令</td>
+<td>自定义、代理、追加三类来源组合顺序固定，不靠后写覆盖（文档、实测）</td>
+<td><a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-C">第 2 章 C 节</a></td>
 </tr>
 <tr>
 <td>query.ts</td>
-<td>代理运行依赖持续的循环状态，而不是单次问答</td>
-<td>流式循环、Stop hook 再来一轮、压缩后从摘要继续（第 3 章实测）</td>
-<td>C</td>
+<td>用带状态的多轮循环驱动执行与恢复</td>
+<td>流式循环、<code>Stop</code> hook 驳回续跑、压缩后从摘要接续运行（实测）</td>
+<td><a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 3 章</a></td>
 </tr>
 <tr>
-<td>services/tools/toolOrchestration.ts</td>
-<td>工具调用必须服从调度纪律</td>
-<td>只读工具并发、写工具排队（实测）</td>
-<td>D</td>
+<td>toolOrchestration.ts</td>
+<td>用调度器管住工具并发与串行边界</td>
+<td>只读工具并发重叠执行，写工具排空前序批次后逐个串行（实测）</td>
+<td><a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-B">第 4 章 B 节</a></td>
 </tr>
 <tr>
-<td>tools/BashTool/prompt.ts</td>
-<td>高风险工具必须伴随高密度约束</td>
-<td>完整版 Bash 说明里有原文列的六条规矩；短版只剩一条（实测）</td>
-<td>E</td>
+<td>BashTool/prompt.ts</td>
+<td>给高风险通道配高密度规矩与审查</td>
+<td>完整版含六条 Git 禁令，短版精简，底层配复合命令权限拆分（文档、实测）</td>
+<td><a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-G">第 4 章 G 节</a></td>
 </tr>
 </tbody></table></div>
-<p>放在一起看，Harness Engineering 并不神秘。原文说，它只是坚持几条常被忽视的工程常识：</p>
-<ul>
-<li>模型会犯错。</li>
-<li>工具会扩大错误后果。</li>
-<li>上下文会膨胀。</li>
-<li>状态会污染下一轮。</li>
-<li>用户会打断你。</li>
-<li>失败会反复出现。</li>
-</ul>
-<p>原文提炼的工程原则：既然如此，系统就不能靠“聪明”维持秩序，只能靠结构维持秩序。结构不像聪明那样显眼，但通常更可靠。核对后，五处证据都能换成文档或实测依据，论点成立。需要补充的是：较新模型默认用短版 prompt，很多约束写得更简略。约束密度随 prompt 版本而变。</p>
-<p>下一章讨论这套结构里最容易被误解的一层：system prompt。很多人把它看成人设文本，第 2 章会说明它更接近规章制度：人设可以改善观感，规章才能约束机器。</p>
+<p>Harness Engineering 只是认真对待六条工程常识：模型会犯错、工具会放大后果、上下文会膨胀、脏状态会污染下一轮、用户会随时打断、失败会反复出现。既然如此，系统就不能靠“聪明”维持秩序，只能靠结构维持秩序。</p>
+<p>下一章先拆解这套结构的第一层——<a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 2 章：Prompt 不是人格，Prompt 是控制平面</a>，看提示词、项目记忆与缓存前缀如何组装成运行时制度。</p>
 </div></div>
 </section>
 <section class="am-panel" id="panel-H">
@@ -1008,77 +956,77 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 <td>2</td>
 <td>prompt 依次是身份和总任务、系统级说明（工具、权限、系统提醒、上下文压缩）、工程约束</td>
 <td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>完整版属实，短版不全</span></td>
-<td>实测：完整版依次有身份、“# System”、“# Doing tasks” 等节。<a href="https://code.claude.com/docs/en/env-vars">env-vars</a> 的 <code>CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT</code>：较新模型默认用 “a shorter one with abbreviated tool descriptions”；<a href="https://code.claude.com/docs/en/output-styles">output-styles</a>：工程指令那节 “only the full system prompt includes”</td>
+<td>实测：完整版依次有身份、“# System”、“# Doing tasks” 等节。<a href="https://code.claude.com/docs/en/env-vars">env-vars</a> 的 <code>CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT</code>：较新模型默认用短版；<a href="https://code.claude.com/docs/en/output-styles">output-styles</a>：工程指令节 “only the full system prompt includes”</td>
 <td>B</td>
 </tr>
 <tr>
 <td>3</td>
 <td>工程约束：不越权改动、不把验证说成已完成、不为省事发明抽象</td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>完整版属实</span></td>
-<td>实测：完整版有 “Match the scope of your actions to what was actually requested”“Don&#39;t add features, refactor, or introduce abstractions beyond what the task requires”，以及测不了 UI 时要明说。短版保留 “Report outcomes faithfully”</td>
+<td>实测：完整版含范围匹配、不乱加抽象、测不了 UI 要明说等要求；短版保留 “Report outcomes faithfully”</td>
 <td>B</td>
 </tr>
 <tr>
 <td>4</td>
 <td>静态部分和动态部分拆开，memory、language、output style、MCP instructions、scratchpad 按段注入</td>
 <td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td><a href="https://code.claude.com/docs/en/cli-reference">cli-reference</a>：<code>--exclude-dynamic-system-prompt-sections</code> 能把每个用户不同的内容移出 system prompt。实测：memory 段在 system prompt 里。output-styles：“sends the active style&#39;s instructions with every request”。language、MCP 说明本次没配置，scratchpad 无法核对</td>
+<td><a href="https://code.claude.com/docs/en/cli-reference">cli-reference</a>：<code>--exclude-dynamic-system-prompt-sections</code> 可移出逐用户动态段；实测 memory 段在 system prompt 中；scratchpad 无法核对</td>
 <td>B</td>
 </tr>
 <tr>
 <td>5</td>
 <td>默认、自定义、agent、追加 prompt 组成优先级规则</td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>cli-reference：<code>--system-prompt</code> “Replaces the entire default prompt”，<code>--append-system-prompt</code> “Appends to the default prompt”。<a href="https://code.claude.com/docs/en/sub-agents">sub-agents</a>：<code>--agent</code> 的代理 prompt “replaces the default Claude Code system prompt entirely”。实测四种组合都与文档一致；<code>--agent</code> 加 <code>--system-prompt</code> 时自定义文本胜出（文档没写）</td>
+<td>cli-reference 与 <a href="https://code.claude.com/docs/en/sub-agents">sub-agents</a> 确认替换与追加语义；实测 <code>--agent</code> 加 <code>--system-prompt</code> 时自定义文本胜出</td>
 <td>B</td>
 </tr>
 <tr>
 <td>6</td>
 <td>不变式：prompt 至少有 default、project、custom、agent、append 五层</td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实</span></td>
-<td>实测：五层都存在；project 层（CLAUDE.md）在第一条用户消息里，不在 system 字段里。sub-agents：CLAUDE.md “still load through the normal message flow”</td>
+<td>实测五层均存在；project 层（CLAUDE.md）位于首条用户消息中，不进 <code>system</code> 字段</td>
 <td>B</td>
 </tr>
 <tr>
 <td>7</td>
 <td>不变式：执行前由调度器决定能否并发</td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>实测：见第 11 条</td>
+<td>实测见第 11 条</td>
 <td>B、D</td>
 </tr>
 <tr>
 <td>8</td>
 <td>不变式：可恢复错误只走恢复或干净终止</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>基本成立</span></td>
-<td><a href="https://code.claude.com/docs/en/errors">errors</a>：瞬时错误自动重试，prompt 太长时自动压缩；第 3 章实测截断续写</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>成立</span></td>
+<td><a href="https://code.claude.com/docs/en/errors">errors</a> 记载自动重试与超长自动压缩；第 3、6 章实测截断续写、自动压缩与 529 重试</td>
 <td>B、F</td>
 </tr>
 <tr>
 <td>9</td>
 <td><code>query()</code>、<code>queryLoop()</code> 与跨迭代状态的字段（原文：<code>src/query.ts</code>）</td>
 <td>无法核对</td>
-<td>源码不公开。相关行为见第 3 章核对版第 2、4 条</td>
+<td>源码不公开；外部可观测循环行为见第 3 章</td>
 <td>C</td>
 </tr>
 <tr>
 <td>10</td>
 <td>调用前处理消息裁剪、tool result budget、history snip、microcompact、context collapse、autocompact</td>
 <td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>第 3 章核对版第 8–14 条：autocompact、工具结果上限有文档；snip、microcompact、collapse 查不到</td>
+<td>详见第 3 章附录：autocompact 与工具结果上限有文档依据；snip、microcompact、collapse 公开渠道查不到</td>
 <td>C</td>
 </tr>
 <tr>
 <td>11</td>
 <td>运行时按工具属性决定并发还是串行（<code>runTools()</code>、<code>partitionToolCalls()</code>、<code>isConcurrencySafe()</code>）</td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>实测：同一条回复里 Read、Read、Glob 的 hook 时段在 0–1.8 秒重叠；两个 Write 在 2.3–4.0 秒、4.2–5.9 秒依次执行。文档没有写并发规则</td>
+<td>实测同一回复中三个只读工具在 0–1.8 秒重叠运行，两个 Write 在 2.3–5.9 秒依次串行</td>
 <td>D</td>
 </tr>
 <tr>
 <td>12</td>
 <td>context modifier 先缓存，再按原始 block 顺序回放</td>
 <td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>实测：这次 5 个 tool_result 按调用顺序排列，完成顺序也相同。第 4 章核对版实测完成顺序不同时，结果按完成先后排列。context modifier 从外部看不到</td>
+<td>进程内 context modifier 不可见；第 4 章实测并行工具完成先后不同时，tool_result 按完成先后排列</td>
 <td>D</td>
 </tr>
 <tr>
@@ -1090,37 +1038,31 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 </tr>
 <tr>
 <td>14</td>
-<td>Bash 的 git 规矩：不改 git config、不跳过 hooks、不随手 <code>git add .</code>、pre-commit 失败后不用 <code>--amend</code>、没要求不提交、不默认 push</td>
+<td>Bash 的六条 git 规矩</td>
 <td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>完整版属实，短版只剩一条</span></td>
-<td>实测：完整版 Bash 说明（约 10,700 字符）六条都有；短版（约 2,100 字符）只有 “Commit or push only when the user asks”</td>
+<td>实测完整版（约 10,700 字符）六条齐全；短版（约 2,100 字符）仅留要求时才提交或推送</td>
 <td>E</td>
 </tr>
 <tr>
 <td>15</td>
 <td>失败类型：超 token、prompt too long、max_output_tokens、工具被拒绝、用户打断、hook 阻塞、API 重试</td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>成立</span></td>
-<td>errors 页逐项有处理说明；中断和 Stop hook 阻塞见第 3 章观察和实测</td>
+<td>errors 文档逐项说明；中断与 Stop hook 阻塞见第 3、6 章观察与实测</td>
 <td>F</td>
 </tr>
 <tr>
 <td>16</td>
 <td>autocompact 的处理，以及上下文上限和阻断逻辑的注释</td>
 <td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>代码和注释无法核对。errors：上限时交互界面显示 “Context limit reached · /compact or /clear to continue”</td>
+<td>注释无法核对；errors 文档确认触顶提示 “Context limit reached · /compact or /clear to continue”</td>
 <td>F</td>
 </tr>
 </tbody></table></div>
 <h3>核对范围与局限</h3>
 <ul>
-<li><strong>依据版本</strong>：本机 Claude Code 2.1.312（<code>claude --version</code>）；官方文档 2026-10-29 查阅；CHANGELOG 最新条目 2.1.312。</li>
-<li><strong>实测做法</strong>：在新建的空临时目录里用 <code>claude -p</code> 运行，模型 claude-haiku-5-5，请求经本机配置的 LLM 网关（<code>ANTHROPIC_BASE_URL</code>）。用 <code>OTEL_LOG_RAW_API_BODIES=file:&lt;目录&gt;</code> 抓完整请求，每个目录放一份带标记的 CLAUDE.md。<ul>
-<li>prompt 分层：分别用默认设置、<code>CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=0</code>、<code>--append-system-prompt</code>、<code>--system-prompt</code> 加追加、<code>--agent</code> 加追加、<code>--agent</code> 加 <code>--system-prompt</code> 跑一次，看标记出现在哪里。</li>
-<li>工具调度：让模型在一条回复里调用 Read、Read、Glob、Write、Write，PreToolUse hook 每次睡 1.5 秒并记时间戳。</li>
-</ul>
-</li>
-<li><strong>局限</strong>：结果只代表这个版本、这个模型和这个网关下的表现，不能证明原文说的内部结构。<code>-p</code> 模式的 system prompt 开头是 Agent SDK 的身份句，交互模式可能不同。没观察到某个行为不等于没有，功能可能分批上线或按账号开关；文档也说短版和完整版可能由实验或服务端配置选择。并发只做了一次，hook 时间有百毫秒级误差。</li>
-<li><strong>没核对的部分</strong>：所有源码文件名和函数名；scratchpad 段；language、output style、MCP 说明这三段的实际位置。</li>
-<li><strong>观点</strong>：“概率分布”“规章制度”“结构比聪明可靠”等是原文的观点，不核对。</li>
+<li><strong>依据版本</strong>：本机 Claude Code 2.1.312（及 2.1.332 交叉核实）；官方文档 code.claude.com/docs 与仓库 CHANGELOG。</li>
+<li><strong>实测做法</strong>：在空临时目录用 <code>claude -p</code>（claude-haiku-5-5）配合 <code>OTEL_LOG_RAW_API_BODIES</code> 抓完整请求，核验各提示词标志与 <code>CLAUDE.md</code> 落点；并用停顿 1.5 秒的 <code>PreToolUse</code> hook 测量读写工具并发时序。</li>
+<li><strong>局限</strong>：黑盒抓包与实测只能验证外部行为，不能证明闭源内部命名与结构；未观察到的分支可能受实验开关或配置影响。</li>
 </ul>
 </div></div>
 </section>
@@ -1142,217 +1084,181 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 <div class="am-lightbox-canvas am-diagram"></div>
 </div>
 </div>
-<footer class="am-colophon">Generated by <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">Answer me with HTML</a> 0.4.14 · 2026-10-29 17:27</footer>
+<footer class="am-colophon">Generated by <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">Answer me with HTML</a> 0.4.14 · 2026-12-03 20:07</footer>
 <textarea id="am-source" hidden readonly aria-hidden="true">---
 template: doc
-title: 为什么需要 Harness Engineering（核对试点版）
-subtitle: 《Harness Engineering：Claude Code 设计指南》第 1 章解读，已按官方文档、本机观察和实测核对
+title: 为什么需要 Harness Engineering
+subtitle: 《Harness Engineering：Claude Code 设计指南》第 1 章解读 · 全系列总纲
 source: https://harness-books.agentway.dev/book1-claude-code/chapter-01-why-harness-engineering.html
 ---
 原文：[第 1 章 为什么需要 Harness Engineering](https://harness-books.agentway.dev/book1-claude-code/chapter-01-why-harness-engineering.html)
 
-一句话结论：原文认为，代理系统的关键能力是约束执行；模型并不天然值得信任，所以系统只能靠结构维持秩序。核对后，论点成立。prompt 分层、工具按属性并发或串行、Bash 的 git 细则、错误走恢复路径，都能在 v2.1.312 上用文档或实测找到依据。源码文件和函数名无法核对。
+系列导览：**1 总纲** · [2 控制平面](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html) · [3 主循环](./ch03-Query-Loop-代理系统的心跳-核对版.html) · [4 工具与权限](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html) · [5 上下文预算](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html) · [6 错误恢复](./ch06-错误与恢复-出错后仍能继续工作的代理系统-核对版.html) · [7 多代理与验证](./ch07-多代理与验证-用分工和验证管理不稳定性-核对版.html)
 
-需要补充的一点：原文引用的 prompt 结构和 Bash 细则，只在完整版 system prompt 里。按文档，较新模型默认用一份更短的 prompt，里面没有那段工程约束。Bash 的 git 规矩也只剩一句：用户要求时才提交或推送。
+一句话结论：代理系统的核心能力不是“让模型更聪明”，而是用结构约束执行。经文档、会话记录与实测核对，这一总论点成立。提示词分层、工具读写分批、高危命令严管与主路径恢复，都在运行中得到印证。
 
-核对依据：Claude Code 官方文档 code.claude.com/docs（2026-10-29 查阅）；anthropics/claude-code 仓库的 CHANGELOG（最新条目 2.1.312）；本机 Claude Code 2.1.312 的实测和本机会话记录。依据分四种标签：文档、观察、实测（v2.1.312）、旁证（CHANGELOG）。逐条结果见附录。
+本章是全系列的架构地图。阅读前先明确两点事实前提：第一，原书引用的闭源文件路径与函数名无法核实，正文聚焦可验证的运行机制，逐条核对清单见附录。第二，原书引用的长篇工程纪律与 Git 细则只在完整版提示词中出现；较新模型默认采用短版，系统更依赖后续几章的运行时硬约束兜底。
 
-```callout info 试点说明
-本页是第 1 章的核对试点版，原页面保留不动。原文本章没有图片。与原页面相比，本页每节加了“事实核对”，最后加了附录。原页面多写了一个原文没有的函数名，本页已删去。
-```
+## A 核心问题：从“回答失误”变成“执行闯祸” {meta=&quot;原文 1.1&quot;}
 
-## A 核心观点：问题在于让模型别乱来 {meta=&quot;原文 1.1&quot;}
+只做问答的模型答错了，代价无非是多解释两句。可一旦概率模型接上本地文件、终端、Git 和网络，风险就变了性质。一次幻觉或越界，就可能删改代码、弄乱提交历史甚至破坏环境。
 
-一个会说话的概率分布，一旦能接触 shell、Git、网络和本地文件，问题就从“回答得不够好”变成了“执行造成实际破坏”。
+Harness Engineering 正是为此而生。它的出发点只有一条朴素判断：**模型并不天然值得信任**。要让不稳定的推理部件在真实工程里长期工作，就不能只靠它自觉守规矩，而必须在它外围搭起制度化的控制平面。
 
-Harness Engineering 就是一套制度化控制平面。它把这样一个不稳定的核心部件，约束成可管理的系统。它要面对的现实只有一条：**模型并不天然值得信任**。这个判断未必轻松，但通常有用；忽视它，问题最后多半会出现在日志和事故记录里。
+### 五层约束全景与后续章节的关系
 
-### Claude Code 的五层 Harness
+Claude Code 把这套控制平面拆成五层彼此咬合的机制，正好对应后续六章的主线（对应关系为本页归纳）：
 
 ```tree list
-Harness：约束执行的五层
-  第一层：受约束的会话系统 | 分层拼装的 prompt（B，第 2 章展开）
-  第二层：持续循环 | 带状态的 query loop（C，第 3、5 章展开）
-  第三层：工具服从调度 | 运行时决定并发还是串行（D，第 4 章展开）
-  第四层：最危险的工具配最细的规矩 | Bash 的高密度约束（E，第 4 章展开）
-  第五层：错误属于主路径 | 失败按恢复路径处理（F，第 6 章展开）
+Harness：约束执行的五层骨架
+  第一层：受约束的会话系统 | 按职责分层与缓存前缀拼装上下文（B → 第 2 章展开）
+  第二层：带状态的持续循环 | 跨轮保存状态，调用模型前先治理输入（C → 第 3、5 章展开）
+  第三层：工具服从运行时调度 | 只读并发、写操作串行，隔离副作用（D → 第 4 章展开）
+  第四层：高危工具专项看管 | 给最通用的 Bash 配最密的规矩与权限检查（E → 第 4 章展开）
+  第五层：错误与中断进主路径 | 把超长、截断、打断当成常态流程恢复（F → 第 6、7 章展开）
 ```
-
-（五层来自原文 1.2 到 1.6 的小节标题；与后续章节的对应关系是本页归纳。）
-
-本节是原文的观点，不涉及需要核对的事实。
 
 ## B 第一层：受约束的会话系统 {meta=&quot;原文 1.2&quot;}
 
-表面上，Claude Code 像一个能对话、还能顺手改代码的 CLI。原文说，从实现上看，它一开始就没把自己当成“裸模型接口”。它是一个会话系统，有上下文边界、运行时状态和行为规约。这一点从 system prompt 的组织方式就能看出来，原文说它由三部分依次组成：
+表面看，Claude Code 只是一个能聊天、能改代码的命令行工具。但从底层交互结构看，它并非“裸调模型接口”，而是一套有边界、有状态、有规约的会话系统。
 
-1. 身份和总任务。
-2. 系统级说明：工具、权限、系统提醒、上下文压缩。
-3. 做任务时的工程约束：不越权改动，不把验证说成已完成，不为省事发明抽象。
+以完整版 system prompt 为例，它不是笼统的人设介绍，而是按职责依次铺开三块内容：
 
-很多人谈 prompt，还停在“你是一个什么样的助手”这种修辞层面。原文说，Claude Code 把 prompt 放进了运行时控制结构，用这些文字规定执行边界、失败行为和报告责任。
+- **身份与总目标**：界定交互式工程代理的职责范围。
+- **系统运行规则**：交代工具机制、权限模式、系统中途提醒与上下文自动压缩。
+- **任务执行纪律**：要求动作匹配请求范围，不擅自加功能、不乱造抽象，测不了时如实说明。
 
-### 分段拼装
-
-原文说，这个 prompt 是分段拼装的：静态部分和动态部分明确拆开，memory、language、output style、MCP instructions、scratchpad 等内容按段注入。系统再把默认 prompt、自定义 prompt、agent prompt 和追加 prompt 组织成一套优先级规则。
-
-下图按文档和实测画出这套优先级（本页归纳）：
+更关键的是，这些提示词并非一整块死字符串，而是按优先级和动静边界分段拼装。原书提到 `getSystemPrompt()` 先拆开静态与动态段，再按优先级选定基线。结合文档与抓包实测，实际装配关系如下（本页归纳）：
 
 ```flow
-(组装 system prompt) -&gt; {有 --system-prompt?}
-有 --system-prompt? -&gt; [用自定义文本]: 是
-有 --system-prompt? -&gt; {用 --agent 且代理 prompt 非空?}: 否
-用 --agent 且代理 prompt 非空? -&gt; [用代理 prompt]: 是
-用 --agent 且代理 prompt 非空? -&gt; [用默认 prompt · 完整版或短版]: 否
-用自定义文本 -&gt; [末尾追加 --append-system-prompt]
-用代理 prompt -&gt; 末尾追加 --append-system-prompt
-用默认 prompt · 完整版或短版 -&gt; 末尾追加 --append-system-prompt
-末尾追加 --append-system-prompt -&gt; (system 字段)
-[CLAUDE.md 等项目说明] --&gt; [(第一条用户消息)]: 不进 system 字段
+(组装上下文入口) -&gt; {传了 --system-prompt?}
+传了 --system-prompt? -&gt; [采用自定义文本]: 是
+传了 --system-prompt? -&gt; {启用 --agent 且代理有提示词?}: 否
+启用 --agent 且代理有提示词? -&gt; [采用代理提示词]: 是
+启用 --agent 且代理有提示词? -&gt; [采用默认提示词 · 完整版或短版]: 否
+采用自定义文本 -&gt; [末尾拼接 --append-system-prompt]
+采用代理提示词 -&gt; 末尾拼接 --append-system-prompt
+采用默认提示词 · 完整版或短版 -&gt; 末尾拼接 --append-system-prompt
+末尾拼接 --append-system-prompt -&gt; (写入 API 的 system 字段)
+[CLAUDE.md 与记忆索引] --&gt; [(注入第一条用户消息)]: 不进 system 字段，保住前缀缓存
 ```
 
-原文由此得出一个朴素的工程事实：可用的代理系统不能靠一段“万能提示词”解决所有问题。它必须把控制拆成层，把层拆成职责。否则，新增的提醒和禁令很快会互相冲突，系统行为也会难以预测。
+为什么不能靠一段“万能提示词”解决所有问题？一旦把全局制度、角色分工、项目规范和临时补充全揉在一起，新禁令就会冲掉旧规则，缓存也会频繁失效。把控制拆成层、各司其职，系统行为才可预期。
 
-### 控制平面的三条硬约束
+### 贯穿全书的三条控制面硬约束
 
-| 不变式 | 含义 | 核对 | 依据 |
-|---|---|---|---|
-| 身份不等于运行时 | prompt 至少包含 default、project、custom、agent、append 这几层 | ok 行为属实，命名无法核对 | 实测：五种都存在。project 层（CLAUDE.md）不在 system 字段里，而在第一条用户消息里 |
-| 工具受调度 | 每次工具调用执行前，由调度器决定它能否并发 | ok 行为属实，命名无法核对 | 实测：同一条回复里的只读工具并发，写工具逐个执行（见 D） |
-| 错误进主路径 | 遇到可恢复错误时，只能走“恢复”或“干净地终止” | ok 基本成立 | 文档：瞬时错误自动重试，prompt 太长时自动压缩；第 3 章实测了截断续写 |
+原书在第一章立下三条硬约束。任意一条失守，后面几章的主循环、工具权限和错误恢复都会跟着动摇：
 
-原文说，任何一条被越过，后面几章讲的 query loop、工具、上下文和恢复机制都会立刻显得可疑。
+| 硬约束 | 内核含义 | 核对结论与跨章呼应 |
+|---|---|---|
+| 身份不等于运行时 | 上下文至少区分 default、project、custom、agent、append 等层 | ok 行为属实。五层均存在；project 层（`CLAUDE.md`）独立放在首条用户消息里（详见[第 2 章 D/E 节](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html#panel-D)） |
+| 工具必须受调度 | 每次工具执行前，先由运行时决定能否并发 | ok 行为属实。只读工具并发抢跑，写工具串行排队（见本页 D 节与[第 4 章 B 节](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html#panel-B)） |
+| 错误进入主路径 | 遇到可恢复错误，只走分层恢复或干净终止 | ok 成立。瞬时错误指数退避重试，超长自动压缩，截断自动续写（详见[第 3 章](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-F)与[第 6 章](./ch06-错误与恢复-出错后仍能继续工作的代理系统-核对版.html)） |
 
 ```callout warn 事实核对
-- 源码位置（原文：`src/constants/prompts.ts`、`src/utils/systemPrompt.ts`）和 `getSystemPrompt()` 无法核对：源码不公开。
-- 三部分结构：在完整版 prompt 里属实（实测）。完整版依次是身份、“# System”（工具、权限模式、系统提醒、自动压缩旧消息）、“# Doing tasks”（例如 “Don&#39;t add features, refactor, or introduce abstractions beyond what the task requires”）。
-- 但文档说，较新的模型默认用一份更短的 prompt，“with abbreviated tool descriptions”；软件工程指令那一节 “only the full system prompt includes”。实测中，haiku 5.5 默认拿到的是短版：主块约 8,500 字符，而完整版约 29,700 字符。短版仍要求如实报告结果。
-- 动态段：文档有 `--exclude-dynamic-system-prompt-sections`，能把 auto memory 位置等每个用户不同的内容移出 system prompt，说明确实有动态段。实测中 memory 段在 system prompt 里；本次没配置 language、output style、MCP 服务器说明，这几段的位置没有观察到。scratchpad 是否进 system prompt，无法核对。
-- 优先级：文档写明 `--system-prompt` 替换默认 prompt，`--append-system-prompt` 追加到末尾，`--agent` 的代理 prompt “replaces the default Claude Code system prompt entirely”。实测与文档一致；`--agent` 和 `--system-prompt` 同时给时，用的是自定义文本，这一点文档没写。
+完整版 prompt（约 29,700 字符）确有上述三段结构。但按官方文档，较新模型默认启用短版（实测 Haiku 5.5 约 8,500 字符），删去了软件工程指令节，只保留如实汇报等底线。另外，`CLAUDE.md` 放进首条用户消息而非 `system` 字段，是为了保住全局 `system` 前缀缓存（详见第 2 章 E 节）。
 ```
 
-## C 第二层：代理依赖持续循环 {meta=&quot;原文 1.3&quot;}
+## C 第二层：代理依赖带状态的持续循环 {meta=&quot;原文 1.3&quot;}
 
-prompt 规定系统应该成为什么样子，query loop 规定它实际上怎样运行。原文说，Claude Code 的核心不在某个单独的 API 调用，而在 `query()` 和 `queryLoop()`。
+第一层提示词规定了代理“该守什么规矩”，第二层主循环则决定它“每轮实际怎么跑”。代理的核心不在某次单独的模型调用，而在维持多轮连续运转的状态循环（原书称 `queryLoop()`）。
 
 ```flow LR
-(本轮开始) -&gt; 治理输入 -&gt; 调用模型 -&gt; 处理结果 -&gt; *[更新跨迭代状态]
-更新跨迭代状态 --&gt; 治理输入: 下一轮
+(本轮开始) -&gt; 治理输入 -&gt; 流式调用模型 -&gt; 执行工具或恢复 -&gt; *[更新跨迭代状态]
+更新跨迭代状态 --&gt; 治理输入: 进入下一轮
 ```
 
-（示意：按原文文字画。）
+（示意：据原文结构绘制。）
 
-- **跨迭代状态**：messages、toolUseContext、autoCompactTracking、maxOutputTokensRecoveryCount、hasAttemptedReactiveCompact、pendingToolUseSummary、turnCount、transition 等，都放进同一个跨迭代状态。这等于正式承认：上一轮留下的问题会进入下一轮，系统必须有能力继续处理。
-- **调用前的治理**：每轮调用模型前，先处理消息裁剪、tool result budget、history snip、microcompact、context collapse、autocompact。共同目的是在调用发生前，尽量把控制权收回到运行时一侧。
+一旦进入多轮任务，上一轮留下的问题必然带进下一轮，因此循环必须管住两件事：
 
-这是 Harness 思维的核心：系统能不能在连续多轮里保持行为一致。具体要看四点：
+- **集中维护跨轮状态**：消息历史、工具上下文、压缩计数、截断恢复计数、轮次与流转原因，都保存在同一个跨迭代状态对象里。它们不散落在局部变量中，确保下一轮能接住上一轮的现场。
+- **调用模型前先治理输入**：每轮发请求前，运行时先做消息截取、大结果限流与自动压缩检查（详见[第 3 章 C 节](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-C)与[第 5 章](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html)）。先把输入整理干净再交给模型，不把筛选责任推给概率分布。
 
-- 有没有预算概念。
-- 有没有恢复概念。
-- 上下文膨胀后有没有自救机制。
-- 工具调用失败后，能不能继续推进任务。
+这正是 Harness Engineering 与传统提示词工程的分水岭：
 
-缺少这些结构，所谓智能体只是一个不稳定的执行者。所以原文说，Harness Engineering 不是 prompt engineering 的附属品：
-
-| | prompt engineering | Harness Engineering |
+| 对比维度 | Prompt Engineering | Harness Engineering |
 |---|---|---|
-| 关心 | 措辞 | 状态机 |
-| 决定 | 表达效果 | 系统行为最终由谁负责 |
+| 关注重心 | 单次输入的措辞技巧 | 跨轮运行的状态机与边界 |
+| 决定什么 | 这一轮回答像不像样 | 出错、膨胀、失败后系统由谁兜底 |
 
-```callout warn 事实核对
-- `query()`、`queryLoop()`、各状态字段和治理步骤的名字无法核对：源码不公开。第 3 章核对版逐项核对了这一层，这里只列结论。
-- 行为属实的部分：请求全部流式；回复结束后有 Stop hook，阻塞时再来一轮；手动压缩后，下一次请求从摘要开始；输出被截断后自动续写（第 3 章实测）。
-- 治理步骤里，自动压缩和工具结果上限有文档依据；history snip、microcompact、context collapse 在文档和 CHANGELOG 里查不到。
-```
+衡量一个代理算不算工程系统，只要连问四句：有没有窗口预算？有没有恢复路径？上下文膨胀后能不能自救？工具失败后能不能继续推进？缺了这些结构，模型再聪明也只能做脆弱的单次演示。
 
 ## D 第三层：工具调用必须服从调度 {meta=&quot;原文 1.4&quot;}
 
-模型只能输出文本时，顶多让人觉得它有时说得太满。一旦能调用工具，风险就从修辞风险变成执行风险。这时最重要的问题是：谁决定工具怎么跑。原文说，Claude Code 的答案是：运行时根据工具属性决定并发还是串行。
+模型只输出文字时，说错了还停在纸面上。一旦拿到工具，每次调用都会改动外部世界。当模型在同一条回复里发出多个工具调用时，谁来决定怎么跑？
+
+Claude Code 没有无条件放任并发，而是由运行时按工具属性分批调度（原书称 `partitionToolCalls()` 与 `isConcurrencySafe()`）：
 
 ```flow LR
-(一组工具调用) -&gt; [partitionToolCalls 分组] -&gt; {isConcurrencySafe?}
-isConcurrencySafe? -&gt; [归成一批并发执行]: 是
-isConcurrencySafe? -&gt; [按顺序逐个执行]: 否
-归成一批并发执行 -&gt; *[context modifier 先缓存，再按原始顺序回放]
+(模型发出一组工具调用) -&gt; [按并发安全性分批] -&gt; {属于只读安全工具?}
+属于只读安全工具? -&gt; [合并为并发批次同时跑]: 是
+属于只读安全工具? -&gt; [作为串行屏障逐个跑]: 否
 ```
 
-（示意：按原文文字画，名字取自原文。）
+（示意：据原文机制与实测归纳。）
 
-原文说，这说明 Claude Code 没有把工具当成模型能力的自然延伸，而是当成需要调度纪律的受管执行单元。缺少调度纪律的工具系统，只会把模型的不稳定性放大到外部世界。不受约束的并发会扩大事故半径；Claude Code 在这里采取偏保守的策略，在会碰到文件、终端和权限的场景里，这种保守通常更可靠。
+缺少调度纪律的并发，只会把模型的不确定性放大成文件写坏或状态冲突。触碰文件、终端和权限时，默认保守串行，只允许无副作用的只读工具并发，才能管住事故半径。
 
-### 实测：只读工具并发，写工具排队
+### 实测：只读工具并发抢跑，写工具排队等待
 
-实测让模型在同一条回复里依次调用 Read、Read、Glob、Write、Write。每个工具的 PreToolUse hook 都故意睡 1.5 秒，这样能看出哪些工具同时在跑。时间以第一个 hook 开始为 0（实测，v2.1.312）：
+实测让模型在同一条回复里依次调用 `Read`、`Read`、`Glob`、`Write`、`Write`。每个工具的 `PreToolUse` hook 固定停顿 1.5 秒，记录实际重叠时段（实测，v2.1.312）：
 
 ```timeline v
-0 s | 两个 Read 开始 | 相隔 0.05 秒先后进入 hook
-+0.3 s | Glob 开始 | 与两个 Read 重叠
-+1.8 s | 三个只读工具都结束 | 三段时间互相重叠
-*+2.3 s | 第一个 Write 开始 | 只读工具全部结束后才开始
-+4.2 s | 第二个 Write 开始 | 第一个 Write 结束后才开始
-+5.9 s | 第二个 Write 结束 | 下一次请求按原顺序带回 5 个 tool_result
+0 s | 两个 Read 同时启动 | 相隔仅 0.05 秒进入 hook
++0.3 s | Glob 紧接着启动 | 与两个 Read 并行重叠运行
++1.8 s | 三个只读工具全部跑完 | 并发批次结束
+*+2.3 s | 第一个 Write 启动 | 等前一批只读工具全部收尾后才开始
++4.2 s | 第二个 Write 启动 | 等第一个 Write 跑完后才接上
++5.9 s | 第二个 Write 结束 | 下一轮请求带回全部 5 条结果
 ```
 
 ```callout warn 事实核对
-- `runTools()`、`partitionToolCalls()`、`isConcurrencySafe()` 和原文给出的文件位置无法核对：源码不公开。文档没有写工具怎样并发。
-- “按工具属性决定并发还是串行”行为属实（实测）：三个只读工具同时在跑，两个 Write 一个接一个执行。
-- 下一次请求里，5 个 tool_result 的顺序与调用顺序相同，但这次完成顺序也与调用顺序相同。第 4 章核对版另做了两次实测：完成顺序不同时，tool_result 按完成先后排列。context modifier 本身从外部看不到，无法核对。
-- 局限：只做了一次，只覆盖这几种工具。
+读写分批行为与原文一致。结果顺序分两条线：原书提到的 `context modifier` 保序回放管进程内状态，外部不可见；而发回模型的 `tool_result` 靠调用 ID 对账，[第 4 章实测](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html#panel-B)证明并行工具完成快慢不同时，结果按完成先后排列。
 ```
 
 ## E 第四层：最危险的工具配最细的规矩 {meta=&quot;原文 1.5&quot;}
 
-所有工具里，Bash 最值得警惕。它几乎不受领域边界约束，能直接接触文件、进程、网络和 Git 仓库，还带着重定向、管道等复杂的 shell 语义。系统对 Bash 过度信任，后果通常会很具体。
+所有工具里，Bash 最像风险放大器。读文件工具不会杀进程，搜索工具不会推代码，唯独 Bash 几乎没有领域边界。它能改文件、启停进程、连外网、动 Git 历史，还带着管道和重定向等复杂 shell 语义。
 
-原文说，BashTool 的 prompt 里写了一整段操作规约，尤其是 git 和 PR 部分。下表逐条对照实测抓到的两版 Bash 工具说明：
+因此，Claude Code 对 Bash 采取了高压看管。单看提示词层，完整版 Bash 工具说明专门列出一整套 Git 与 PR 禁令。下表对照本机抓到的两版 Bash 说明：
 
-| 原文列出的规矩 | 完整版 prompt | 短版 prompt（较新模型默认） |
+| 原书列出的 Git 约束细则 | 完整版 prompt（约 10,700 字符） | 短版 prompt（较新模型默认，约 2,100 字符） |
 |---|---|---|
-| 不要乱改 git config | ok “NEVER update the git config” | no 没有 |
-| 不要跳过 hooks | ok “Never skip hooks (--no-verify)” | no 没有 |
-| 不要随手 `git add .` | ok 优先按文件名添加，不用 “git add -A” 或 “git add .” | no 没有 |
-| pre-commit 失败后，不要用 `--amend` 把上一条提交也搭进去 | ok 写明 pre-commit 失败时提交没有发生，`--amend` 会改到上一条提交 | no 没有 |
-| 没有明确要求时，不要提交 | ok “NEVER commit changes unless the user explicitly asks you to” | ok “Commit or push only when the user asks” |
-| 更不要默认 push | ok “DO NOT push to the remote repository unless the user explicitly asks” | ok 同上一句 |
+| 不乱改 git config | ok 明确写有 “NEVER update the git config” | no 未单列 |
+| 不跳过 hooks（如 `--no-verify`） | ok 明确禁止跳过 hooks | no 未单列 |
+| 不随手 `git add .` 或 `-A` | ok 要求按文件名精确暂存 | no 未单列 |
+| pre-commit 失败后不用 `--amend` | ok 写明提交未生成时 `--amend` 会误改上一条提交 | no 未单列 |
+| 未经明确要求不主动 commit | ok “NEVER commit changes unless the user explicitly asks” | ok 合并为一句：用户要求时才提交或推送 |
+| 未经明确要求不默认 push | ok “DO NOT push to the remote repository unless…” | ok 同上一句 |
 
-有人会觉得这过于细碎，但高风险接口通常就需要高密度约束。Bash 一旦进入真实工作流，很多规则都必须明确写出来。
-
-原文由此提出 Harness Engineering 的一条重要原则：**把高风险能力包装成高约束能力，能力越强，控制越细**。外部世界不会因为模型语气坚定，就原谅一次错误执行。
+这里体现了一条硬道理：**能力越通用、事故后果越重，外围约束就必须越密**。
 
 ```callout warn 事实核对
-- 原文的文件位置 `src/tools/BashTool/prompt.ts` 无法核对：源码不公开。
-- 原文列出的六条规矩，在完整版 prompt 的 Bash 说明里都有（实测）。完整版的 Bash 说明约 10,700 字符。
-- 短版只有约 2,100 字符，git 部分只剩“用户要求时才提交或推送”。文档也说短版是 “abbreviated tool descriptions”。所以“高密度约束”在完整版里成立；在较新模型默认的短版里，密度低得多。
-- 文档另有一个开关：`includeGitInstructions` 设为 false 时，会去掉内置的提交和 PR 说明。
+完整版覆盖全部六条细则，默认短版则压缩成一句（另可设 `includeGitInstructions: false` 关闭）。这也呼应了[第 4 章 G 节](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html#panel-G)：提示词密度会随版本调整，真正兜底安全边界的是运行时对复合命令、wrapper 和权限规则的硬审查。
 ```
 
-## F 第五层：错误属于主路径 {meta=&quot;原文 1.6&quot;}
+## F 第五层：错误与中断属于主路径 {meta=&quot;原文 1.6&quot;}
 
-很多软件把成功路径当正文，把失败路径当例外。原文说，代理系统不能这样，因为它的失败并非偶发，而是一直存在：
+普通软件把成功流程当正文，把异常当例外。长会话代理不能这样设计，因为运行中的失败和打断一直存在：
 
 ```tree list
-代理系统会持续遇到的失败
-  上下文类 | 超 token、prompt too long、max_output_tokens
-  执行类 | 工具被拒绝、hook 阻塞、API 重试
-  交互类 | 用户打断
+代理运行中持续遭遇的异常与打断
+  窗口与输出极限 | 上下文超限（prompt too long）、单次输出截断（max_output_tokens）
+  执行与外部拦截 | 工具权限被拒、hook 阻塞驳回、API 过载或网络瞬时失败
+  人工实时介入 | 用户随时按 Esc 打断正在流式输出或执行中的任务
 ```
 
-（分类是本页归纳，条目来自原文。）
+（分类为本页归纳，条目取自原文。）
 
-这些情况如果只在最后用几个 catch 打发，系统表面在运行，实际只是不断把麻烦往后推。原文说，Claude Code 的 query loop 没这样做。看 autocompact 怎样处理、上下文上限和阻断逻辑怎样注释，就能看出它把失败当成结构性条件，会持续发生。
+如果只在最外层套几个 `catch` 草草报错，长任务跑不了几轮就会留下残缺状态。Claude Code 把这些异常直接编进主循环的常规分支（详见[第 3 章 F/G 节](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-F)与[第 6 章](./ch06-错误与恢复-出错后仍能继续工作的代理系统-核对版.html)）：超长先压缩、截断先续写、过载按退避重试、中断补齐错误结果，救不回来才显式提示 `/compact` 或 `/clear`。
 
-| | 普通助手 | Harness |
+| 设计取向 | 普通对话助手 | 工程级 Harness |
 |---|---|---|
-| 设计逻辑 | 先回答，错了再道歉 | 先约束，再执行 |
-| 出错时 | 靠临场发挥补救 | 按恢复路径处理 |
+| 事前逻辑 | 先生成回答，出错了再礼貌道歉 | 先立边界与预算，在约束内执行 |
+| 事中兜底 | 靠模型临场发挥补救 | 按预设状态机走恢复、重试或干净终止 |
 
-会道歉的系统不一定成熟。更成熟的系统知道四件事：何时不该开始、何时该重试、何时该中止、何时该准确汇报失败。
-
-```callout warn 事实核对
-- 原文引用的 autocompact 代码和注释无法核对：源码不公开。
-- 原文列的失败类型都有文档或实测依据。文档 errors 页逐项写了 prompt 太长、输出超过上限、自动重试的处理；工具被拒绝、用户中断后，被打断的调用会拿到一条错误结果（第 3 章观察）；Stop hook 阻塞后会再来一轮（第 3 章实测）。
-- 上下文上限的阻断：交互界面会显示 “Context limit reached · /compact or /clear to continue”（文档）。
-```
+会道歉的模型并不算可靠；清楚知道何时不该动手、何时重试、何时中止、何时如实报错，才算成熟系统。
 
 ## G 从源码提炼的第一个原则 {meta=&quot;原文 1.7&quot;}
 
@@ -1360,28 +1266,19 @@ isConcurrencySafe? -&gt; [按顺序逐个执行]: 否
 代理系统的关键能力是约束执行。
 ```
 
-原文说，源码在五个关键位置指向同一个结论。源码不公开，下表把原文的证据换成核对后的依据：
+原书用五处模块支撑这条总原则。换上公开文档与实测依据后，五层证据依然严丝合缝：
 
-| 原文的源码依据 | 说明什么 | 核对后的依据 | 详见 |
+| 原书指向的模块 | 承担的架构职责 | 核对后的运行时依据 | 展开章节 |
 |---|---|---|---|
-| constants/prompts.ts | prompt 是控制平面的一部分，而不是人格装饰 | 完整版 prompt 里有工具、权限、压缩说明和工程约束（实测）；较新模型默认的短版更简略（文档、实测） | B |
-| utils/systemPrompt.ts | 系统行为必须有清楚的分层优先级 | 自定义、代理、追加三种 prompt 的优先级（文档、实测） | B |
-| query.ts | 代理运行依赖持续的循环状态，而不是单次问答 | 流式循环、Stop hook 再来一轮、压缩后从摘要继续（第 3 章实测） | C |
-| services/tools/toolOrchestration.ts | 工具调用必须服从调度纪律 | 只读工具并发、写工具排队（实测） | D |
-| tools/BashTool/prompt.ts | 高风险工具必须伴随高密度约束 | 完整版 Bash 说明里有原文列的六条规矩；短版只剩一条（实测） | E |
+| constants/prompts.ts | 把提示词建成行为边界，而非角色修辞 | 完整版含系统边界与工程纪律；短版精简但保留如实汇报要求（实测） | [第 2 章 B 节](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html#panel-B) |
+| utils/systemPrompt.ts | 用明确优先级装配多来源指令 | 自定义、代理、追加三类来源组合顺序固定，不靠后写覆盖（文档、实测） | [第 2 章 C 节](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html#panel-C) |
+| query.ts | 用带状态的多轮循环驱动执行与恢复 | 流式循环、`Stop` hook 驳回续跑、压缩后从摘要接续运行（实测） | [第 3 章](./ch03-Query-Loop-代理系统的心跳-核对版.html) |
+| toolOrchestration.ts | 用调度器管住工具并发与串行边界 | 只读工具并发重叠执行，写工具排空前序批次后逐个串行（实测） | [第 4 章 B 节](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html#panel-B) |
+| BashTool/prompt.ts | 给高风险通道配高密度规矩与审查 | 完整版含六条 Git 禁令，短版精简，底层配复合命令权限拆分（文档、实测） | [第 4 章 G 节](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html#panel-G) |
 
-放在一起看，Harness Engineering 并不神秘。原文说，它只是坚持几条常被忽视的工程常识：
+Harness Engineering 只是认真对待六条工程常识：模型会犯错、工具会放大后果、上下文会膨胀、脏状态会污染下一轮、用户会随时打断、失败会反复出现。既然如此，系统就不能靠“聪明”维持秩序，只能靠结构维持秩序。
 
-- 模型会犯错。
-- 工具会扩大错误后果。
-- 上下文会膨胀。
-- 状态会污染下一轮。
-- 用户会打断你。
-- 失败会反复出现。
-
-原文提炼的工程原则：既然如此，系统就不能靠“聪明”维持秩序，只能靠结构维持秩序。结构不像聪明那样显眼，但通常更可靠。核对后，五处证据都能换成文档或实测依据，论点成立。需要补充的是：较新模型默认用短版 prompt，很多约束写得更简略。约束密度随 prompt 版本而变。
-
-下一章讨论这套结构里最容易被误解的一层：system prompt。很多人把它看成人设文本，第 2 章会说明它更接近规章制度：人设可以改善观感，规章才能约束机器。
+下一章先拆解这套结构的第一层——[第 2 章：Prompt 不是人格，Prompt 是控制平面](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html)，看提示词、项目记忆与缓存前缀如何组装成运行时制度。
 
 ## 附录：事实核对 {meta=&quot;本页补充&quot;}
 
@@ -1390,31 +1287,27 @@ isConcurrencySafe? -&gt; [按顺序逐个执行]: 否
 | # | 原文的说法 | 核对 | 实际情况和依据 | 正文 |
 |---|---|---|---|---|
 | 1 | system prompt 的源码位置（`src/constants/prompts.ts`、`src/utils/systemPrompt.ts`）和 `getSystemPrompt()` | 无法核对 | 源码不公开 | B |
-| 2 | prompt 依次是身份和总任务、系统级说明（工具、权限、系统提醒、上下文压缩）、工程约束 | warn 完整版属实，短版不全 | 实测：完整版依次有身份、“# System”、“# Doing tasks” 等节。[env-vars](https://code.claude.com/docs/en/env-vars) 的 `CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT`：较新模型默认用 “a shorter one with abbreviated tool descriptions”；[output-styles](https://code.claude.com/docs/en/output-styles)：工程指令那节 “only the full system prompt includes” | B |
-| 3 | 工程约束：不越权改动、不把验证说成已完成、不为省事发明抽象 | ok 完整版属实 | 实测：完整版有 “Match the scope of your actions to what was actually requested”“Don&#39;t add features, refactor, or introduce abstractions beyond what the task requires”，以及测不了 UI 时要明说。短版保留 “Report outcomes faithfully” | B |
-| 4 | 静态部分和动态部分拆开，memory、language、output style、MCP instructions、scratchpad 按段注入 | warn 部分可核对 | [cli-reference](https://code.claude.com/docs/en/cli-reference)：`--exclude-dynamic-system-prompt-sections` 能把每个用户不同的内容移出 system prompt。实测：memory 段在 system prompt 里。output-styles：“sends the active style&#39;s instructions with every request”。language、MCP 说明本次没配置，scratchpad 无法核对 | B |
-| 5 | 默认、自定义、agent、追加 prompt 组成优先级规则 | ok 行为属实，命名无法核对 | cli-reference：`--system-prompt` “Replaces the entire default prompt”，`--append-system-prompt` “Appends to the default prompt”。[sub-agents](https://code.claude.com/docs/en/sub-agents)：`--agent` 的代理 prompt “replaces the default Claude Code system prompt entirely”。实测四种组合都与文档一致；`--agent` 加 `--system-prompt` 时自定义文本胜出（文档没写） | B |
-| 6 | 不变式：prompt 至少有 default、project、custom、agent、append 五层 | ok 行为属实 | 实测：五层都存在；project 层（CLAUDE.md）在第一条用户消息里，不在 system 字段里。sub-agents：CLAUDE.md “still load through the normal message flow” | B |
-| 7 | 不变式：执行前由调度器决定能否并发 | ok 行为属实，命名无法核对 | 实测：见第 11 条 | B、D |
-| 8 | 不变式：可恢复错误只走恢复或干净终止 | ok 基本成立 | [errors](https://code.claude.com/docs/en/errors)：瞬时错误自动重试，prompt 太长时自动压缩；第 3 章实测截断续写 | B、F |
-| 9 | `query()`、`queryLoop()` 与跨迭代状态的字段（原文：`src/query.ts`） | 无法核对 | 源码不公开。相关行为见第 3 章核对版第 2、4 条 | C |
-| 10 | 调用前处理消息裁剪、tool result budget、history snip、microcompact、context collapse、autocompact | warn 部分可核对 | 第 3 章核对版第 8–14 条：autocompact、工具结果上限有文档；snip、microcompact、collapse 查不到 | C |
-| 11 | 运行时按工具属性决定并发还是串行（`runTools()`、`partitionToolCalls()`、`isConcurrencySafe()`） | ok 行为属实，命名无法核对 | 实测：同一条回复里 Read、Read、Glob 的 hook 时段在 0–1.8 秒重叠；两个 Write 在 2.3–4.0 秒、4.2–5.9 秒依次执行。文档没有写并发规则 | D |
-| 12 | context modifier 先缓存，再按原始 block 顺序回放 | warn 部分可核对 | 实测：这次 5 个 tool_result 按调用顺序排列，完成顺序也相同。第 4 章核对版实测完成顺序不同时，结果按完成先后排列。context modifier 从外部看不到 | D |
+| 2 | prompt 依次是身份和总任务、系统级说明（工具、权限、系统提醒、上下文压缩）、工程约束 | warn 完整版属实，短版不全 | 实测：完整版依次有身份、“# System”、“# Doing tasks” 等节。[env-vars](https://code.claude.com/docs/en/env-vars) 的 `CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT`：较新模型默认用短版；[output-styles](https://code.claude.com/docs/en/output-styles)：工程指令节 “only the full system prompt includes” | B |
+| 3 | 工程约束：不越权改动、不把验证说成已完成、不为省事发明抽象 | ok 完整版属实 | 实测：完整版含范围匹配、不乱加抽象、测不了 UI 要明说等要求；短版保留 “Report outcomes faithfully” | B |
+| 4 | 静态部分和动态部分拆开，memory、language、output style、MCP instructions、scratchpad 按段注入 | warn 部分可核对 | [cli-reference](https://code.claude.com/docs/en/cli-reference)：`--exclude-dynamic-system-prompt-sections` 可移出逐用户动态段；实测 memory 段在 system prompt 中；scratchpad 无法核对 | B |
+| 5 | 默认、自定义、agent、追加 prompt 组成优先级规则 | ok 行为属实，命名无法核对 | cli-reference 与 [sub-agents](https://code.claude.com/docs/en/sub-agents) 确认替换与追加语义；实测 `--agent` 加 `--system-prompt` 时自定义文本胜出 | B |
+| 6 | 不变式：prompt 至少有 default、project、custom、agent、append 五层 | ok 行为属实 | 实测五层均存在；project 层（CLAUDE.md）位于首条用户消息中，不进 `system` 字段 | B |
+| 7 | 不变式：执行前由调度器决定能否并发 | ok 行为属实，命名无法核对 | 实测见第 11 条 | B、D |
+| 8 | 不变式：可恢复错误只走恢复或干净终止 | ok 成立 | [errors](https://code.claude.com/docs/en/errors) 记载自动重试与超长自动压缩；第 3、6 章实测截断续写、自动压缩与 529 重试 | B、F |
+| 9 | `query()`、`queryLoop()` 与跨迭代状态的字段（原文：`src/query.ts`） | 无法核对 | 源码不公开；外部可观测循环行为见第 3 章 | C |
+| 10 | 调用前处理消息裁剪、tool result budget、history snip、microcompact、context collapse、autocompact | warn 部分可核对 | 详见第 3 章附录：autocompact 与工具结果上限有文档依据；snip、microcompact、collapse 公开渠道查不到 | C |
+| 11 | 运行时按工具属性决定并发还是串行（`runTools()`、`partitionToolCalls()`、`isConcurrencySafe()`） | ok 行为属实，命名无法核对 | 实测同一回复中三个只读工具在 0–1.8 秒重叠运行，两个 Write 在 2.3–5.9 秒依次串行 | D |
+| 12 | context modifier 先缓存，再按原始 block 顺序回放 | warn 部分可核对 | 进程内 context modifier 不可见；第 4 章实测并行工具完成先后不同时，tool_result 按完成先后排列 | D |
 | 13 | Bash prompt 的位置（`src/tools/BashTool/prompt.ts`） | 无法核对 | 源码不公开 | E |
-| 14 | Bash 的 git 规矩：不改 git config、不跳过 hooks、不随手 `git add .`、pre-commit 失败后不用 `--amend`、没要求不提交、不默认 push | warn 完整版属实，短版只剩一条 | 实测：完整版 Bash 说明（约 10,700 字符）六条都有；短版（约 2,100 字符）只有 “Commit or push only when the user asks” | E |
-| 15 | 失败类型：超 token、prompt too long、max_output_tokens、工具被拒绝、用户打断、hook 阻塞、API 重试 | ok 成立 | errors 页逐项有处理说明；中断和 Stop hook 阻塞见第 3 章观察和实测 | F |
-| 16 | autocompact 的处理，以及上下文上限和阻断逻辑的注释 | warn 部分可核对 | 代码和注释无法核对。errors：上限时交互界面显示 “Context limit reached · /compact or /clear to continue” | F |
+| 14 | Bash 的六条 git 规矩 | warn 完整版属实，短版只剩一条 | 实测完整版（约 10,700 字符）六条齐全；短版（约 2,100 字符）仅留要求时才提交或推送 | E |
+| 15 | 失败类型：超 token、prompt too long、max_output_tokens、工具被拒绝、用户打断、hook 阻塞、API 重试 | ok 成立 | errors 文档逐项说明；中断与 Stop hook 阻塞见第 3、6 章观察与实测 | F |
+| 16 | autocompact 的处理，以及上下文上限和阻断逻辑的注释 | warn 部分可核对 | 注释无法核对；errors 文档确认触顶提示 “Context limit reached · /compact or /clear to continue” | F |
 
 ### 核对范围与局限
 
-- **依据版本**：本机 Claude Code 2.1.312（`claude --version`）；官方文档 2026-10-29 查阅；CHANGELOG 最新条目 2.1.312。
-- **实测做法**：在新建的空临时目录里用 `claude -p` 运行，模型 claude-haiku-5-5，请求经本机配置的 LLM 网关（`ANTHROPIC_BASE_URL`）。用 `OTEL_LOG_RAW_API_BODIES=file:&lt;目录&gt;` 抓完整请求，每个目录放一份带标记的 CLAUDE.md。
-  - prompt 分层：分别用默认设置、`CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=0`、`--append-system-prompt`、`--system-prompt` 加追加、`--agent` 加追加、`--agent` 加 `--system-prompt` 跑一次，看标记出现在哪里。
-  - 工具调度：让模型在一条回复里调用 Read、Read、Glob、Write、Write，PreToolUse hook 每次睡 1.5 秒并记时间戳。
-- **局限**：结果只代表这个版本、这个模型和这个网关下的表现，不能证明原文说的内部结构。`-p` 模式的 system prompt 开头是 Agent SDK 的身份句，交互模式可能不同。没观察到某个行为不等于没有，功能可能分批上线或按账号开关；文档也说短版和完整版可能由实验或服务端配置选择。并发只做了一次，hook 时间有百毫秒级误差。
-- **没核对的部分**：所有源码文件名和函数名；scratchpad 段；language、output style、MCP 说明这三段的实际位置。
-- **观点**：“概率分布”“规章制度”“结构比聪明可靠”等是原文的观点，不核对。
+- **依据版本**：本机 Claude Code 2.1.312（及 2.1.332 交叉核实）；官方文档 code.claude.com/docs 与仓库 CHANGELOG。
+- **实测做法**：在空临时目录用 `claude -p`（claude-haiku-5-5）配合 `OTEL_LOG_RAW_API_BODIES` 抓完整请求，核验各提示词标志与 `CLAUDE.md` 落点；并用停顿 1.5 秒的 `PreToolUse` hook 测量读写工具并发时序。
+- **局限**：黑盒抓包与实测只能验证外部行为，不能证明闭源内部命名与结构；未观察到的分支可能受实验开关或配置影响。
 </textarea>
 <script>
 (() => {

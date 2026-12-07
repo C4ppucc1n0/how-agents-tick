@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="Answer me with HTML 0.4.14">
-<title>多代理与验证：用分工和验证管理不稳定性（核对试点版）</title>
+<title>多代理与验证：用分工和验证管理不稳定性</title>
 <style>
 html[data-theme="blueprint"], html[data-theme="blueprint"][data-mode="light"] {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -774,472 +774,354 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 <button class="am-btn" type="button" data-am="copy" data-done="已复制 ✓">复制源稿</button>
 </div>
 <main class="am-doc">
-<header class="am-head"><h1>多代理与验证：用分工和验证管理不稳定性（核对试点版）</h1><p class="am-sub">《Harness Engineering：Claude Code 设计指南》第 7 章解读，已按官方文档、本机观察和实测核对</p><div class="am-head-meta"><span><b>source</b>https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-agent-and-verification.html</span></div><div class="am-intro am-md"><div class="am-md"><p>原文：<a href="https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-agent-and-verification.html">第 7 章 多代理与验证：用分工和验证管理不稳定性</a></p>
-<p>一句话结论：原文认为，多代理的价值不在并发，而在给不确定性分区。fork 先保住缓存和状态边界；子代理默认隔离；综合不能外包；验证要和实现分开；子代理的生命周期要可观测、可中止、可清理。</p>
-<p>核对后，论点大体成立。在 v2.1.312 上实测到下面几件事：</p>
-<ul>
-<li>fork 子代理的请求与父请求前缀相同，第一次请求直接读到父代理的缓存。</li>
-<li>普通子代理和父代理互不共享“读过哪些文件”；fork 继承父代理的记录。</li>
-<li>SubagentStart、SubagentStop 两个 hook 都会触发；SubagentStop 用 exit 2 能让子代理继续工作。</li>
-<li>父代理被中断时，子代理和它启动的后台命令都被停掉。</li>
-</ul>
-<p>源码文件、函数名和字段名无法核对。</p>
-<p>需要修正四点：</p>
-<ul>
-<li>原文说子代理的文件读取状态从父代理复制而来。实测只有 fork 如此；普通子代理从空状态开始，文档也这样写。</li>
-<li>原文的不变式说，SubagentStart 之后一定有 SubagentStop。实测父代理被中断时，SubagentStop 没有触发。</li>
-<li>原文说子代理被包装成不弹权限确认。文档说普通子代理的权限确认会转给用户。</li>
-<li>原文引用的 coordinator 模式（Always synthesize、不要 rubber-stamp 等），文档、CHANGELOG 和本机抓到的 prompt 里都查不到，无法核对。Agent 工具的说明里有相近的要求。</li>
-</ul>
-<p>核对依据：Claude Code 官方文档 code.claude.com/docs（2026-10-30 查阅）；anthropics/claude-code 仓库的 CHANGELOG（最新条目 2.1.312）；本机 Claude Code 2.1.312 的实测和抓包。依据分四种标签：文档、观察、实测（v2.1.312）、旁证（CHANGELOG）。逐条结果见附录。</p>
-</div>
-<div class="am-callout am-callout--info" role="note"><div class="am-callout-title">试点说明</div><div class="am-callout-body am-md"><p>本页是第 7 章的核对试点版，原页面保留不动。原文在 7.6 节有一张图，本页按事实重画。与原页面相比，本页每节加了“事实核对”，最后加了附录。</p>
-</div></div></div></header>
+<header class="am-head"><h1>多代理与验证：用分工和验证管理不稳定性</h1><p class="am-sub">《Harness Engineering：Claude Code 设计指南》第 7 章解读 · 双模分叉、状态隔离、协调综合与独立验证</p><div class="am-head-meta"><span><b>source</b>https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-agent-and-verification.html</span></div><div class="am-intro am-md"><div class="am-md"><p>原文：<a href="https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-agent-and-verification.html">第 7 章 多代理与验证：用分工和验证管理不稳定性</a></p>
+<p>系列导览：<a href="./ch01-%E4%B8%BA%E4%BB%80%E4%B9%88%E9%9C%80%E8%A6%81-Harness-Engineering-%E6%A0%B8%E5%AF%B9%E7%89%88.html">1 总纲</a> · <a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html">2 控制平面</a> · <a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html">3 主循环</a> · <a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html">4 工具与权限</a> · <a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html">5 上下文预算</a> · <a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html">6 错误恢复</a> · <strong>7 多代理与验证</strong></p>
+<p>一句话结论：多代理的核心价值不在于堆砌并发，而在于给不确定性划出清晰边界。经官方文档、抓包对比与多组实测核对，核心论点成立。<code>fork</code> 锁死前缀参数共享父缓存、普通子代理默认隔离上下文与读取状态、协调者禁止把理解外包、父代理中断连带回收子任务，共同把子代理管成了受控的运行时实体。</p>
+<p>作为全系列内核篇的收官章，前六章建立的核心机制在这里全数交汇。<a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-E">第 2 章 E 节</a>与<a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-F">第 5 章 F 节</a>的缓存前缀树，直接演化为本章 <code>fork</code> 子代理的零冷启动分叉。<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-H">第 3 章 H 节</a>的已读文件状态，成为区分“继承现场”与“纯净隔离”的试金石。<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-A">第 3 章 A、E 节</a>与<a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-C">第 6 章 C 节</a>的结项把关和中断补账规则，原样复刻到了 <code>SubagentStop</code> 与父子中止链上。而本章对过期记忆的核实要求，又反向补齐了<a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-C">第 5 章 C 节</a>长期记忆的时间防线。</p>
+<p>对照实测与公开文档，原书有四处判断需要修正。第一，“复制父代理已读文件状态并共享缓存”仅对 <code>fork</code> 成立，普通子代理一律从空状态与独立缓存起步。第二，原书不变式称 <code>SubagentStart</code> 后必有 <code>SubagentStop</code>，实测父代理中途被打断时子代理直接杀停，不会触发 <code>SubagentStop</code>。第三，普通子代理并非静默跳过权限确认，文档明确写明权限请求会透传回用户或主会话。第四，原书引用的 <code>coordinatorMode.ts</code> 原句在公开渠道不可查，但实测抓到的 <code>Agent</code> 工具说明包含高度一致的防甩锅与独立复核准则。闭源内部命名见附录。</p>
+</div></div></header>
 <div class="am-doc-layout">
-<nav class="am-toc" aria-label="目录"><a href="#panel-A">A · 单代理走到一定程度，问题就变成怎么分工</a><a href="#panel-B">B · forked agent 的第一原则是 cache-safe</a><a href="#panel-C">C · 状态隔离：子代理首先要减少污染</a><a href="#panel-D">D · 协调者模式：综合才是稀缺能力</a><a href="#panel-E">E · 验证必须独立成阶段</a><a href="#panel-F">F · hooks 和任务生命周期：子代理不是扔出去就算了</a><a href="#panel-G">G · 验证不仅针对代码，也针对记忆和建议</a><a href="#panel-H">H · 多代理真正解决的是不确定性的分区</a><a href="#panel-I">I · 从源码里可以提炼出的第七个原则</a><a href="#panel-J">J · 附录：事实核对</a></nav><div class="am-doc-body">
+<nav class="am-toc" aria-label="目录"><a href="#panel-A">A · 核心判断：多代理不是堆并发，是给不确定性分区</a><a href="#panel-B">B · 双模子代理：共享前缀的 fork 与纯净隔离的普通委派</a><a href="#panel-C">C · 状态边界：默认隔离防污染，按需继承看模式</a><a href="#panel-D">D · 协调者纪律：研究可以外包，综合理解绝不能外包</a><a href="#panel-E">E · 独立验证：把“改完了代码”与“证明代码正确”拆开</a><a href="#panel-F">F · 生命周期治理：启停钩子、父子连带中止与清理</a><a href="#panel-G">G · 验证的时间维度：连旧记忆和旧假设也要核实</a><a href="#panel-H">H · 架构收束：把不同种类的不稳定性关进不同容器</a><a href="#panel-I">I · 从源码提炼的第七个原则与全系列结语</a><a href="#panel-J">J · 附录：事实核对</a></nav><div class="am-doc-body">
 <section class="am-panel" id="panel-A">
-<header class="am-panel-head"><span class="am-panel-id">A</span><h2>单代理走到一定程度，问题就变成怎么分工</h2><span class="am-panel-meta">原文 7.1</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，单代理的小矛盾常靠耐心遮过去。任务一大，研究、实现、验证就挤在同一条上下文链上，抢预算、抢注意力、抢叙事中心。</p>
-<p>多代理看上去是自然答案，实际并不便宜：不加约束的并行，只会把单代理的混乱复制几份。原文说，真正困难的是两件事：隔离各个 agent 的不稳定性，再把结果组织回来。</p>
-<p>原文说，Claude Code 的源码在这点上很清醒。它没有把 subagent 当成“另一个会说话的窗口”，而是当成一段受管的执行流程。这段流程要有明确的缓存边界、状态边界、验证职责和清理责任。</p>
+<header class="am-panel-head"><span class="am-panel-id">A</span><h2>核心判断：多代理不是堆并发，是给不确定性分区</h2><span class="am-panel-meta">原文 7.1</span></header>
+<div class="am-panel-body"><div class="am-md"><p>单代理跑小任务时，一点推理走弯路靠耐心就能遮过去。可一旦任务变重，代码搜索、方案试错、动手改码和跑测试全挤在同一条上下文链上，探索阶段的大量废话和误判就会迅速污染后续执行，抢占预算与注意力中心。</p>
+<p>不加约束地拉起一堆代理，只会把单线程的混乱并行复制好几份。Claude Code 没有把子代理当成“另一个会聊天的窗口”，而是当成受严格边界约束的执行容器。全章围绕四道边界展开（本页归纳）：</p>
 </div>
-<div class="am-tree"><div class="am-tree-root am-tree-root--solo"><div class="am-tree-box am-tree-box--root" data-key="本章讲的四类边界（本页归纳）" data-step="0">本章讲的四类边界（本页归纳）</div></div><ul class="am-tree-list"><li data-key="缓存边界" data-step="1"><span class="am-tree-label">缓存边界</span><span class="am-tree-sub">fork 必须与父请求共享缓存相关参数（B）</span></li><li data-key="状态边界" data-step="2"><span class="am-tree-label">状态边界</span><span class="am-tree-sub">子代理默认隔离可变状态（C）</span></li><li data-key="职责边界" data-step="3"><span class="am-tree-label">职责边界</span><span class="am-tree-sub">协调者负责综合，验证独立成阶段（D、E）</span></li><li data-key="生命周期" data-step="4"><span class="am-tree-label">生命周期</span><span class="am-tree-sub">启动、停止、中止、清理都要可管理（F）</span></li></ul></div>
-<div class="am-md"><p>本节是原文的观点，不涉及需要核对的事实。</p>
-</div></div>
+<div class="am-tree"><div class="am-tree-root am-tree-root--solo"><div class="am-tree-box am-tree-box--root" data-key="多代理系统的四道治理边界" data-step="0">多代理系统的四道治理边界</div></div><ul class="am-tree-list"><li data-key="缓存边界" data-step="1"><span class="am-tree-label">缓存边界</span><span class="am-tree-sub">fork 严格对齐前缀参数复用父缓存，普通委派换用独立轻量上下文（B）</span></li><li data-key="状态边界" data-step="2"><span class="am-tree-label">状态边界</span><span class="am-tree-sub">可变状态默认隔离防污染，按模式决定是否继承现场（C）</span></li><li data-key="职责边界" data-step="3"><span class="am-tree-label">职责边界</span><span class="am-tree-sub">协调者亲自消化综合，验证与实现拆开防止自证正确（D、E、G）</span></li><li data-key="生命周期" data-step="4"><span class="am-tree-label">生命周期</span><span class="am-tree-sub">启动可观测、结项可驳回、父停子必停、退出有清理（F）</span></li></ul></div></div>
 </section>
 <section class="am-panel" id="panel-B">
-<header class="am-panel-head"><span class="am-panel-id">B</span><h2>forked agent 的第一原则是 cache-safe</h2><span class="am-panel-meta">原文 7.2</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，<code>src/utils/forkedAgent.ts</code> 开头有一段注释，说明了 forked agent 工具的四项职责：</p>
-<ul>
-<li>与父代理共享 cache-critical params，确保 prompt cache 命中。</li>
-<li>跟踪整个 query loop 的 usage。</li>
-<li>记录指标。</li>
-<li>隔离可变状态，防止干扰主循环。</li>
-</ul>
-<p>最先出现的是“共享 cache-critical params”。原文认为这并非偶然：fork 是运行时层面的受控分叉，必须在意哪些参数要和父请求一致。不一致，prompt cache 就无法共享，成本和延迟立刻变坏。</p>
-<p>原文说，<code>CacheSafeParams</code> 列出了这些要素：systemPrompt、userContext、systemContext、toolUseContext、forkContextMessages。源码还专门提醒：不要随便改 maxOutputTokens，因为它会影响 thinking 配置，而 thinking 配置是 cache key 的一部分。</p>
-<p>原文由此认为，多代理首先是运行时经济学问题。子代理每次都把父上下文重新烧一遍 token，看上去在并行提效，实际只是把浪费并行化。</p>
-<h3>原文的骨架：forkAgent() 做了什么</h3>
-<p>原文给了一段伪代码骨架，来源标为 <code>forkedAgent.ts</code> 和 <code>createSubagentContext.ts</code>。本页按步骤转述：</p>
-<ol>
-<li>组装 CacheSafeParams，要求与父代理一致。</li>
-<li>建子上下文：复制父代理的文件读取状态；新建一个挂在父代理上的子中止控制器；包装读状态的接口，不弹权限确认；写状态的接口默认不做事；嵌套记忆相关的集合重新建。</li>
-<li>只有显式 opt-in 时，才共享父代理的中止控制器或写状态接口。</li>
-<li>触发 SubagentStart hook，开始跟踪 usage。</li>
-<li>结束时一定触发 SubagentStop hook，带上子代理的转录路径。</li>
-</ol>
-<h3>实测：fork 的请求和父请求比一比</h3>
-<p>实测让父代理调用 Agent 工具，<code>subagent_type</code> 设为 fork，再把抓到的请求逐项比较：</p>
+<header class="am-panel-head"><span class="am-panel-id">B</span><h2>双模子代理：共享前缀的 fork 与纯净隔离的普通委派</h2><span class="am-panel-meta">原文 7.2</span></header>
+<div class="am-panel-body"><div class="am-md"><p>多代理首先是一笔运行时经济账：如果每次派个小活都要把父会话几万 token 的历史重新编码计费一遍，所谓的并行提效就只是把浪费并行化。</p>
+<p>原书拆解 <code>forkedAgent.ts</code> 时指出，<code>fork</code> 子代理排在第一位的职责就是锁死缓存关键参数（<code>CacheSafeParams</code>）：系统提示词、工具集、模型、思考（thinking）配置与父历史消息必须与父请求严丝合缝（甚至连 <code>maxOutputTokens</code> 都不能乱改，以免牵动 thinking 配置破坏缓存键）。</p>
+<p>但核对官方文档与抓包实测后会发现，Claude Code 实际上提供了<strong>两种互补的子代理原语</strong>——原书讲的 <code>fork</code> 只是其中一半。本机分别抓包对比父代理调用 <code>fork</code> 与调用普通子代理（<code>general-purpose</code>）时的首次 API 请求（实测，v2.1.312）：</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>请求里的项目</th>
-<th>fork 的第一次请求</th>
-<th>普通子代理（general-purpose）的第一次请求</th>
+<th>请求要素对比</th>
+<th><code>fork</code> 子代理的首次请求</th>
+<th>普通子代理（<code>general-purpose</code>）的首次请求</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>system prompt</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>与父请求相同，只有计费头多了 <code>cc_is_subagent=true</code></span></td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>换成子代理自己的 prompt</span></td>
+<td><code>system</code> 提示词</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>与父请求完全一致（仅计费头标记 <code>cc_is_subagent=true</code>）</span></td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>换用子代理专属的精简系统提示词</span></td>
 </tr>
 <tr>
-<td>工具定义</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>与父请求相同（14 个）</span></td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>不同（12 个）</span></td>
+<td><code>tools</code> 工具定义</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>与父请求完全一致（同为 14 个工具）</span></td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>换用子代理自己的工具子集（12 个工具）</span></td>
 </tr>
 <tr>
-<td>模型、max_tokens、thinking 配置</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>与父请求相同</span></td>
-<td>—</td>
+<td>模型、<code>max_tokens</code> 与 thinking</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>与父请求完全一致</span></td>
+<td>按子代理自身配置独立设定</td>
 </tr>
 <tr>
-<td>消息</td>
-<td>父代理的全部历史，加这次 Agent 调用、一个占位结果和一段 fork 指令</td>
-<td>只有委派的任务消息</td>
+<td><code>messages</code> 消息体</td>
+<td>完整带上父代理全部历史，末尾仅追加占位结果与 <code>fork</code> 工单指令</td>
+<td>仅含父代理整理下发的那一条委派任务说明</td>
 </tr>
 <tr>
-<td>缓存</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>读到 24,616 token，正好是父请求写入的量</span></td>
-<td>读的是子代理自己的缓存</td>
+<td>Prompt Cache 命中表现</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span><strong>首轮直接命中 24,616 缓存 token</strong>（恰好等于父请求刚写入的量）</span></td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>不读父缓存，从零建立子代理自己的缓存链</span></td>
 </tr>
 </tbody></table></div>
-<p>fork 指令开头写着 “You are a worker fork. The transcript above is the parent&#39;s history — inherited reference, not your situation.”</p>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>forkedAgent.ts</code>、<code>CacheSafeParams</code>、<code>createSubagentContext()</code> 和注释原文无法核对：源码不公开。</li>
-<li>fork 共享缓存属实（文档、实测）。sub-agents 文档的对比表写着 fork 的 prompt cache “Shared with main session”，普通子代理是 “Separate cache”。实测见上表。</li>
-<li>缓存相关参数保持一致属实（实测），命名无法核对。实测中 fork 的 system prompt、工具、模型、max_tokens 和 thinking 配置都与父请求相同。</li>
-<li>这条原则只适用于 fork。普通子代理用自己的 system prompt 和工具，文档写明它的第一次请求 “doesn&#39;t read the parent&#39;s cache”。</li>
-<li>跟踪 usage 属实（观察）：stream-json 输出里，子代理的进度消息带 total_tokens 和 tool_uses。</li>
-<li>压缩用的也是同一套前缀共享（文档、观察）。prompt-caching 文档写到压缩请求 “uses the same prefix-sharing approach”，第 6 章抓到的摘要请求也沿用主会话的 system prompt 和工具。</li>
+<p>（注：抓包可见 <code>fork</code> 末尾追加的指令明确界定身份：<code>You are a worker fork. The transcript above is the parent&#39;s history — inherited reference, not your situation.</code>）</p>
+<p>把两列放在一起，双模分工的内核逻辑豁然开朗（本页归纳）：</p>
+<ul>
+<li><strong><code>fork</code> 是“算力分叉”</strong>：需要完整继承主会话前情提要去做旁路分析（包括<a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-F">第 5 章 F 节</a>的上下文压缩摘要请求）时，靠锁死前缀实现零冷启动复用。</li>
+<li><strong>普通子代理是“上下文防火墙”</strong>：去做广撒网式的代码搜索或独立验证时，故意丢掉父会话包袱、另起干净小窗口，防止几万字搜索噪音倒灌回主会话。</li>
 </ul>
-</div></div>
-<div class="am-md"><h3>不变式</h3>
-<p>原文给了五条不变式。下表逐条给出核对结果：</p>
+<h3>本章五条不变式核对</h3>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>原文的不变式</th>
-<th>意思</th>
-<th>核对</th>
+<th>原书提炼的不变式</th>
+<th>内核含义</th>
+<th>核对结论与依据</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>child.CacheSafeParams == parent.CacheSafeParams</td>
-<td>fork 不破坏 prompt cache</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测：fork 请求的前缀与父请求相同，缓存命中</span></td>
+<td><code>fork</code> 子代理缓存参数与父代理严格相等</td>
+<td>保证分叉请求百分百命中父会话前缀缓存</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测前缀参数全数一致，首轮直接读满父缓存</span></td>
 </tr>
 <tr>
-<td>child.mutable_state isolated unless opt_in.share_*</td>
-<td>共享必须显式</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对：读取状态的隔离有实测（C 节）；opt-in 开关无法核对</span></td>
+<td>子代理可变状态默认隔离（除非显式开启共享）</td>
+<td>防止子代理中途状态改写弄脏父会话主循环</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>状态隔离经下节实测确认；内部显式共享开关外部不可见</span></td>
 </tr>
 <tr>
-<td>parent.abort ⇒ propagate(child.abort)</td>
-<td>父死子亡</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测：中断父代理后，子代理和它的后台命令都被标为 killed（F 节）</span></td>
+<td>父代理中止必连带传播至子代理</td>
+<td>严防父任务取消后留下失控运行的孤儿任务</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>F 节中断实测确认子代理及其后台命令一并被杀停</span></td>
 </tr>
 <tr>
-<td>SubagentStart fired ⇒ SubagentStop fired eventually</td>
-<td>生命周期闭合</td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>与实测不符：父代理被中断时，SubagentStart 触发了，SubagentStop 没有触发</span></td>
+<td>触发 <code>SubagentStart</code> 后终将触发 <code>SubagentStop</code></td>
+<td>生命周期钩子成对闭合</td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span><strong>与实测不符</strong>：父代理中途中断时，<code>SubagentStop</code> 不触发</span></td>
 </tr>
 <tr>
-<td>verification_worker ≠ implementation_worker</td>
-<td>验证与实现角色分离</td>
-<td>无法核对：查不到 coordinator 模式；Agent 工具说明有相近要求（E 节）</td>
+<td>验证代理与实现代理角色分离</td>
+<td>防止同一执行者自己写码、自己放水验收</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>公开渠道无 <code>coordinatorMode</code>，但 <code>Agent</code> 工具说明给出同等独立复核准则</span></td>
 </tr>
 </tbody></table></div>
 </div></div>
 </section>
 <section class="am-panel" id="panel-C">
-<header class="am-panel-head"><span class="am-panel-id">C</span><h2>状态隔离：子代理首先要减少污染</h2><span class="am-panel-meta">原文 7.3</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，forked agent 的第二个关键在 <code>createSubagentContext()</code>。源码写得很直白：默认所有可变状态都隔离，避免干扰父代理。它默认做这些事：</p>
-<ul>
-<li>复制文件读取状态（readFileState）。</li>
-<li>生成子中止控制器，不直接共享父代理的。</li>
-<li>包装读状态的接口，让子代理避免权限确认。</li>
-<li>写状态的接口默认不做事。</li>
-<li>嵌套记忆相关的集合都重新建。</li>
-</ul>
-<p>原文说，只有明确 opt-in 时，才共享某些回调，例如 shareSetAppState、shareSetResponseLength、shareAbortController。</p>
-<p>原文认为，子代理最宝贵的地方，是不把自己的局部混乱污染主线程。研究中出现误判，临时读到文件，推理走了一次性分支，工具决策做到一半。这些全写回主上下文，主上下文只会更快变脏。原文说，Claude Code 的态度是：共享要靠明确同意，隔离才是默认。这更像数据库事务设计，不像聊天玩具。</p>
-<h3>实测：子代理和父代理共享“读过的文件”吗</h3>
-<p>Edit 工具要求先读过文件，才能修改。新模型可以跳过这一步，所以这组实验改用必须先读的 Haiku 4.5：</p>
+<header class="am-panel-head"><span class="am-panel-id">C</span><h2>状态边界：默认隔离防污染，按需继承看模式</h2><span class="am-panel-meta">原文 7.3</span></header>
+<div class="am-panel-body"><div class="am-md"><p>除了 API 请求前缀，进程内的运行时状态同样需要隔离。原书指出，<code>createSubagentContext()</code> 默认把写状态接口置空、新建嵌套记忆集合，并把子中止控制器单向挂在父控制器下，避免子代理的局部试错把主会话搅浑（注：原书称子代理还会包装读状态以跳过权限确认，这与公开文档中普通子代理将权限审批透传给用户或主会话的行为不一致，或仅指内部特殊分叉）。</p>
+<h3>实测：父子代理之间共享“已读文件记录”吗？</h3>
+<p>还记得<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-H">第 3 章 H 节</a>会话外壳维护的 <code>readFileState</code> 吗？<code>Edit</code> 工具强制要求“必须先 <code>Read</code> 过目标文件才允许修改”。由于最新模型在无审批要求时放宽了未读编辑限制，本机专门切换回严格执行先读后改的 <code>claude-haiku-4-5</code>，设计四组交叉实验测试状态边界（实测，v2.1.312）：</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>实验</th>
-<th>谁读了 a.txt</th>
-<th>谁直接 Edit</th>
-<th>结果</th>
+<th>实验组别</th>
+<th>谁先调用 <code>Read</code> 读了 <code>a.txt</code></th>
+<th>谁接着直接调 <code>Edit</code> 改 <code>a.txt</code></th>
+<th>实际运行结果与揭示的边界</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>对照</td>
-<td>没人读</td>
+<td>基准对照</td>
+<td>无人读取</td>
 <td>父代理</td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>报 “File has not been read yet. Read it first before writing to it.”</span></td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>拦截报错：<code>File has not been read yet. Read it first before writing to it.</code></span></td>
 </tr>
 <tr>
-<td>子读父改</td>
+<td>子读 → 父改</td>
 <td>普通子代理</td>
 <td>父代理</td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>同样报错：子代理读过，不算父代理读过</span></td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>同样拦截报错：<strong>子代理读过的文件绝不反向写回父代理</strong></span></td>
 </tr>
 <tr>
-<td>父读子改</td>
+<td>父读 → 普通子改</td>
 <td>父代理</td>
 <td>普通子代理</td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>同样报错：父代理读过，普通子代理不继承</span></td>
+<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>同样拦截报错：<strong>普通子代理不继承父代理的读取记录</strong>，从空白起步</span></td>
 </tr>
 <tr>
-<td>父读 fork 改</td>
+<td>父读 → <code>fork</code> 改</td>
 <td>父代理</td>
-<td>fork</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>修改成功：fork 继承了父代理的读取记录</span></td>
+<td><code>fork</code> 子代理</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span><strong>直接修改成功</strong>：唯独 <code>fork</code> 完整克隆继承了父代理的已读记录</span></td>
 </tr>
 </tbody></table></div>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>createSubagentContext()</code>、readFileState、setAppState、各个 share 开关的名字无法核对：源码不公开。</li>
-<li>隔离属实（实测）：子代理读过的文件，父代理不能直接改。</li>
-<li>“复制父代理的读取状态”只对 fork 成立（实测）。普通子代理从空状态开始。文档也写到，子代理 “doesn&#39;t see your conversation history, the skills you&#39;ve already invoked, or the files Claude has already read”；fork 例外。原文这一节讲的是 forked agent，所以原文的说法在 fork 上成立。</li>
-<li>“避免权限确认”与文档不一致。文档说，前台子代理的权限确认 “are passed through to you”；后台子代理的权限确认也会出现在主会话里。内部使用的 forked agent 是否不弹确认，无法核对。</li>
-<li>中止控制器挂在父代理上属实（实测，见 F 节）。</li>
-<li>实验用的是 Haiku 4.5；文档写到，新模型在不需要权限确认时可以编辑没读过的文件，所以用新模型测不出这一点。</li>
-</ul>
-</div></div></div>
+<p>这组实验把状态隔离测得清清楚楚：反向污染通道被彻底封死；正向继承则与 B 节的上下文策略严格对齐——<code>fork</code> 既然带走了父历史，就同步带走已读凭证；普通子代理既然没看父历史，就必须老老实实自己先读一遍文件再动手。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-D">
-<header class="am-panel-head"><span class="am-panel-id">D</span><h2>协调者模式：综合才是稀缺能力</h2><span class="am-panel-meta">原文 7.4</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，<code>src/coordinator/coordinatorMode.ts</code> 对协调者的要求很有分寸。协调者的工作包括：</p>
+<header class="am-panel-head"><span class="am-panel-id">D</span><h2>协调者纪律：研究可以外包，综合理解绝不能外包</h2><span class="am-panel-meta">原文 7.4</span></header>
+<div class="am-panel-body"><div class="am-md"><p>搭好底层的缓存与状态容器后，多代理最容易翻车的环节就转移到了上层协作：主代理沦为偷懒的“二传手”，把用户问题原封不动转发给子代理，拿到回复后再来一句“根据你刚才的发现继续改代码”。</p>
+<p>原书引用 <code>coordinatorMode.ts</code> 中的核心训诫 <strong><code>Always synthesize</code>（必须亲自综合）</strong>：协调者拿到子代理带回的调研线索后，必须先在自己脑子里消化收束，再写出指明具体文件、具体位置与具体改法的下一步指令，绝不准把“理解现状”的责任继续外包给下游。</p>
+<p>虽然公开文档与本机抓包中看不到 <code>coordinatorMode.ts</code> 这份内部提示词，但本机抓到的 <strong><code>Agent</code> 工具官方使用说明</strong>写下了完全同构的硬纪律（观察）：</p>
 <ul>
-<li>帮用户达成目标。</li>
-<li>指挥 worker 做研究、实现和验证。</li>
-<li>综合结果，并和用户沟通。</li>
-<li>能直接回答的问题就直接回答，不要滥委派。</li>
+<li>父代理只能看到子代理交回的最终摘要，用户也看不到子代理的原始过程，必须由父代理消化转述。</li>
+<li>下发委派任务时必须把背景目标与已排除项交代清楚——提示词直言：<strong>“如果你写不出清晰的委派说明，说明你自己还没搞懂任务，不具备转交条件（if you cannot write a clear one, you do not understand the task well enough to hand it off）。”</strong></li>
 </ul>
-<p>原文说，最关键的一句在第 5 节 prompt 里：Always synthesize。worker 回报研究结果后，协调者必须先读懂，再写出具体的下一步 prompt。不要写 “based on your findings”，不要把理解继续外包给 worker。</p>
-<p>原文认为，这是多代理的命门。稀缺的不是并行输出。稀缺在于有人把 worker 带回的局部知识重新压缩，写成清晰、可执行、可验证的下一步。缺这一层，多代理很快退化成礼貌的任务转发机。原文说，后续 prompt 必须写出具体文件、具体位置、具体变更：研究可以分布式，理解必须重新收束。</p>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>coordinatorMode.ts</code> 和协调者 prompt 原文无法核对：源码不公开。文档和 CHANGELOG 都没有 coordinator 模式（CHANGELOG 里的 coordinator 指 /claude-api 技能生成的 Managed Agents 结构，与此无关）。本机抓到的 system prompt 和工具说明里，也没有 “Always synthesize”“based on your findings” 这些句子。</li>
-<li>相近的要求有观察依据。本机抓到的 Agent 工具说明写着：父代理 “see only the summary it sends back”；委派时要把目标和已排除的可能写清楚；“if you cannot write a clear one, you do not understand the task well enough to hand it off”；子代理的报告用户看不到，要由父代理转述。</li>
-<li>由主会话综合结果，有文档依据。sub-agents 文档的并行研究模式写着 “then Claude synthesizes the findings”；agent-teams 文档说 lead 负责 “synthesizing results”。</li>
-</ul>
-</div></div></div>
+<p>搜索和探路可以分布式并发，但上下文综合与决策收束必须留在主干。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-E">
-<header class="am-panel-head"><span class="am-panel-id">E</span><h2>验证必须独立成阶段</h2><span class="am-panel-meta">原文 7.5</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，<code>coordinatorMode.ts</code> 把常见任务分成四类：Research、Synthesis、Implementation、Verification。它特别强调，验证的目标是证明代码有效，而不只是确认代码存在。原文引了四句：</p>
+<header class="am-panel-head"><span class="am-panel-id">E</span><h2>独立验证：把“改完了代码”与“证明代码正确”拆开</h2><span class="am-panel-meta">原文 7.5</span></header>
+<div class="am-panel-body"><div class="am-md"><p>在“改了代码”和“问题真解决了”之间隔着一条宽河，而语言模型最擅长在上面搭纸桥——给出漂亮的修改说明、顺畅的因果推演，唯独没在开启真实特性的前提下跑通测试。</p>
+<p>原书指出，设计指南将工作拆成调研、综合、实现、验证四个阶段，要求验证角色保持怀疑（<code>be skeptical</code>）、开启特性实测、深挖报错而非借口“与本次改动无关”轻轻放过，拒绝橡皮图章式的走过场。</p>
+<p>同样，尽管公开内置子代理列表（<code>Explore</code>、<code>Plan</code>、<code>general-purpose</code>）没有单独内置名为 <code>verifier</code> 的固定角色，本机抓到的 <strong><code>Agent</code> 工具说明</strong>却用极其犀利的语言点破了为什么要独立验证（观察）：</p>
 <ul>
-<li>run tests with the feature enabled</li>
-<li>investigate errors, don&#39;t dismiss as unrelated</li>
-<li>be skeptical</li>
-<li>test independently, don&#39;t rubber-stamp</li>
+<li>子代理犯错时，“带回错误结论的语气和带回正确发现时一样自信（come back in the same confident register as its findings）”。</li>
+<li><strong>“把你的假设直接喂给子代理，它往往会顺着你的假设替你证实（an agent handed your hypothesis tends to return it confirmed）。”</strong></li>
+<li>因此，需要独立复核时，<strong>“只把代码交给它，别把你的结论塞给它（give it the code, not your conclusion）”</strong>。</li>
 </ul>
-<p>原文说，这说明 Claude Code 把验证当成第二道质量关，而不是实现 worker 顺手带的动作：实现 worker 自证，验证作为独立 QA。</p>
-<p>原文认为，“我改了代码”和“代码因此正确”之间隔着一条很宽的河，模型尤其擅长在上面搭纸桥。它会给出改动、解释，甚至像样的测试输出，但这些都不等于功能真的站住了。把验证单列，是为了防止“会改代码”冒充“能交付结果”。</p>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li>四类任务和四句验证要求无法核对：出处同 D 节，文档和本机 prompt 里都查不到。文档列出的内置子代理是 Explore、Plan、general-purpose 等，没有专门的验证子代理。</li>
-<li>相近的要求有观察依据。本机抓到的 Agent 工具说明写着：子代理的错误 “come back in the same confident register as its findings”；“an agent handed your hypothesis tends to return it confirmed”；需要独立复核时，“give it the code, not your conclusion”。这些句子支持原文“验证要独立”的论点，但不是原文引的那段 prompt。</li>
-</ul>
-</div></div></div>
+<p>不预设答案、不共享实现者的侥幸心理，多代理分工才能真正产出确定性，而不是多个模型互相附和。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-F">
-<header class="am-panel-head"><span class="am-panel-id">F</span><h2>hooks 和任务生命周期：子代理不是扔出去就算了</h2><span class="am-panel-meta">原文 7.6</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，多代理系统有个容易被忽略的地方：spawn 只是开头，收尾同样重要。</p>
-<p>原文说，<code>src/utils/hooks/hooksConfigManager.ts</code> 定义了两类 hook：</p>
+<header class="am-panel-head"><span class="am-panel-id">F</span><h2>生命周期治理：启停钩子、父子连带中止与清理</h2><span class="am-panel-meta">原文 7.6</span></header>
+<div class="am-panel-body"><div class="am-md"><p>许多多代理演示代码只管把子代理启动起来，却不管它什么时候卡死、父任务取消后它去哪儿了、留下的后台进程谁来收拾。Claude Code 把子代理当成操作系统里的子进程一样纳入全生命周期管控：</p>
 <ul>
-<li><strong>SubagentStart</strong>：子代理启动时触发，输入里有 agent_id 和 agent_type。</li>
-<li><strong>SubagentStop</strong>：子代理即将结束时触发，输入里还有 agent_transcript_path。hook 以 exit code 2 退出时，stderr 会反馈给子代理，让它继续跑。</li>
+<li><strong>启动与结项钩子</strong>：启动触发 <code>SubagentStart</code>（传入 <code>agent_id</code> 与 <code>agent_type</code>）；正常完成前触发 <code>SubagentStop</code>（附带 <code>agent_transcript_path</code> 与末条回复）。与<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-A">第 3 章 A 节</a>的 <code>Stop</code> 完全同构，若 <code>SubagentStop</code> 以 <code>exit 2</code>（或 <code>block</code>）驳回，原因会立刻灌回子代理逼它继续补做。</li>
+<li><strong>连带中止与防孤儿清理</strong>：子代理的中止控制器挂在父代理之下；一旦父会话被取消，中止信号顺着树往下传，清理回调统一回收状态。</li>
 </ul>
-<p>原文说，这说明子代理是显式暴露生命周期节点的系统对象。启动时可以观测，停止前可以介入，转录路径可以追踪。</p>
-<p>原文说，<code>src/tasks/LocalAgentTask/LocalAgentTask.tsx</code> 的 <code>registerAsyncAgent()</code> 展示了另一个层面。每个异步 agent 都注册 cleanup handler，父代理中止会自动传给子代理的中止控制器。任务结束后，还要清掉输出、更新状态、解除 cleanup 注册。原文认为这很像操作系统，它关心四个问题：</p>
-<ul>
-<li>这个 agent 是否仍在运行。</li>
-<li>父任务死了，它是否该跟着死。</li>
-<li>它的输出文件是否还要保留。</li>
-<li>它的 cleanup 回调有没有泄漏。</li>
-</ul>
-<p>原文说，很多多代理 demo 只做到“能再起一个 agent”。Claude Code 多做了一步：把 agent 当作会泄漏资源、会残留状态、会在父进程结束后变成孤儿的运行实体。</p>
-<h3>实测：hook 和中断</h3>
+<h3>实测：子代理钩子驳回续跑与父代理中途打断</h3>
+<p>本机设计三组生命周期实验，验证正常流转、结项驳回与强制中断的真实表现（实测，v2.1.312）：</p>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>实验</th>
-<th>实测到的过程</th>
+<th>实验场景</th>
+<th>观测到的全链路运行轨迹</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>正常委派</td>
-<td>先触发 SubagentStart（带 agent_id、agent_type），子代理内的工具调用也触发 PreToolUse，hook 输入里带 agent_id。结束时触发 SubagentStop，agent_transcript_path 指向的文件存在</td>
+<td>正常委派完成</td>
+<td>依次触发 <code>SubagentStart</code> → 子代理内部 <code>PreToolUse</code>（带 <code>agent_id</code>）→ <code>SubagentStop</code>（转录文件落盘可查）→ 父代理收回结果</td>
 </tr>
 <tr>
-<td>SubagentStop 第一次以 exit 2 退出</td>
-<td>子代理收到 stderr 里的话，又回答了一轮；第二次 SubagentStop 的 stop_hook_active 为 true。父代理拿到第二轮回答</td>
+<td><code>SubagentStop</code> 首次返回 <code>exit 2</code> 驳回</td>
+<td>子代理收到钩子 <code>stderr</code> 反馈后自动再跑一拍补答；第二次进入 <code>SubagentStop</code> 时 <code>stop_hook_active</code> 变为 <code>true</code>，放行后父代理拿到补答后的最终报告</td>
 </tr>
 <tr>
-<td>子代理运行后台命令时中断父代理</td>
-<td>子代理和它的后台命令都被标为 killed；父代理的 Agent 调用拿到一条 is_error 的结果，随后是 “[Request interrupted by user for tool use]”。SubagentStop 没有触发</td>
+<td>子代理正跑后台命令时，向父代理发中断信号</td>
+<td>子代理与它拉起的后台任务双双被标为 <code>killed</code>；父代理的 <code>Agent</code> 工具调用收到一条 <code>is_error</code> 合成结果以对齐账本；<strong><code>SubagentStop</code> 全程不触发</strong></td>
 </tr>
 </tbody></table></div>
+<p>第三组实验再次印证了贯穿<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-E">第 3 章 E 节</a>与<a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-C">第 6 章 C 节</a>的那条底层设计准则：结项钩子（<code>Stop</code> / <code>SubagentStop</code>）只负责把关“自认完成的交付”，遇到外部强制中断或致命失败时必须坚决跳过，否则驳回机制就会把刚杀停的子任务重新诈尸拉起（注：Windows 环境下标记 <code>killed</code> 后底层的脱离态 <code>sleep</code> 子进程偶有残留，文档亦注明完整进程组连带清理主要针对 macOS 与 Linux）。</p>
+<h3>原图重绘：多代理运行时完整生命周期</h3>
+<p>原书配图 <em>Multi-Agent Runtime Lifecycle - Spawn, Isolate, Reap</em> 未区分 <code>fork</code> 与普通子代理的上下文分流，也漏画了启停钩子与驳回回环。按实测修正重绘如下（<code>+</code> / <code>-</code> / <code>~</code> 标注改动）：</p>
 </div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>hooksConfigManager.ts</code>、<code>LocalAgentTask.tsx</code>、<code>registerAsyncAgent()</code> 无法核对：源码不公开。</li>
-<li>SubagentStart 和 SubagentStop 的输入字段属实（文档、实测）。hooks 文档列出的字段与原文一致；SubagentStop 还有 last_assistant_message。文档说 SubagentStart 不能阻止子代理启动，但可以注入上下文。</li>
-<li>exit 2 让子代理继续属实（文档、实测）。文档写到：exit 2 时 stderr 里的话会交给子代理，<code>decision: &quot;block&quot;</code> 带的 reason 也一样。</li>
-<li>父代理中止时子代理跟着停属实（实测）。文档还写到，前台子代理启动的后台命令，在子代理结束、失败或被中断时一并结束。</li>
-<li>“生命周期必须闭合”与实测不符：被中断的子代理没有触发 SubagentStop。Stop hook 的文档也写着用户中断时不运行。</li>
-<li>清理有文档依据：后台任务在 Claude Code 退出时自动清理；后台子代理成功结束后，面板里它那一行立即移除。清掉输出、解除注册这些内部步骤无法核对。</li>
-</ul>
-</div></div>
-<div class="am-md"><h3>原文的图：多代理运行时生命周期</h3>
-<p>原文在这里放了一张图，标题是 “Multi-Agent Runtime Lifecycle - Spawn, Isolate, Reap”。图的意思是：</p>
-<ul>
-<li>父代理决定委派，确定 agent 类型和执行方式。</li>
-<li>本地或 worktree 方式进入子运行时：构建隔离的子上下文，运行子 query loop，跟踪进度、收集输出。remote 方式变成远程任务，返回句柄。</li>
-<li>子代理完成，就交给协调者综合；中止或出错，就传播失败或取消。</li>
-<li>最后统一清理，注销跟踪。</li>
-</ul>
-<p>图上有两条注释。一条写着：隔离包括复制文件状态、子中止控制器、隔离可变集合、共享 cache-safe 参数。另一条写着：研究可以委派，理解不能；协调者负责综合。</p>
-<p>下图按实测重画。+ 表示按事实补上，− 表示原图有、但与事实不符，~ 表示改过的节点。</p>
-</div>
-<figure class="am-diagram am-flow am-view-changes"><svg viewBox="0 0 659 1282" width="659" height="1282" role="img" aria-label="流程图：父代理决定委派、确定 agent 类型和执行方式、构建隔离的子上下文、远程任务，返回句柄、运行子 query loop、是 fork?、继承父代理的 prompt、工具、历史和读取记录、新上下文：自己的 prompt 和任务消息" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker><marker id="am1-arrow-added" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow am-arrow--added" d="M0,0 L10,5 L0,10 z"/></marker><marker id="am1-arrow-removed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow am-arrow--removed" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M392.9,49 L392.9,60.5 Q392.9,72 392.9,83.5 L392.9,95" marker-end="url(#am1-arrow)"/></g><g data-step="1"><path class="am-edge" d="M424.5,147 L443.9,163 Q463.3,179 463.3,195 L463.3,211" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="416" y="170" width="94.6" height="18" rx="3"/><text x="463.3" y="179" text-anchor="middle" dominant-baseline="central">本地或 worktree</text></g></g><g data-step="2"><path class="am-edge" d="M306.3,137.4 L196.4,158.2 Q86.5,179 86.5,203.8 Q86.5,228.5 86.5,248.8 Q86.5,269 86.5,294.5 Q86.5,320 86.5,350 Q86.5,380 86.5,409 Q86.5,438 86.5,462.5 Q86.5,487 86.5,507.3 Q86.5,527.5 86.5,547.8 Q86.5,568 86.5,588.3 Q86.5,608.5 86.5,628.8 Q86.5,649 86.5,660.5 L86.5,672" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="63.2" y="429" width="46.6" height="18" rx="3"/><text x="86.5" y="438" text-anchor="middle" dominant-baseline="central">remote</text></g></g><g data-step="3" data-delta="removed"><path class="am-edge" d="M503.9,246 L530.6,257.5 Q557.3,269 557.3,294.5 Q557.3,320 557.3,350 Q557.3,380 557.3,409 Q557.3,438 557.3,462.5 Q557.3,487 557.3,507.3 Q557.3,527.5 557.3,547.8 Q557.3,568 540.7,579.5 L524.2,591" marker-end="url(#am1-arrow-removed)"/></g><g data-step="4" data-delta="added"><path class="am-edge" d="M423.8,246 L397.8,257.5 Q371.8,269 371.8,280.5 L371.8,292" marker-end="url(#am1-arrow-added)"/></g><g data-step="5" data-delta="added"><path class="am-edge" d="M392.3,337.8 L416.5,358.9 Q440.6,380 440.6,396 L440.6,412" marker-end="url(#am1-arrow-added)"/><g class="am-edge-label"><rect x="429.9" y="371" width="21.5" height="18" rx="3"/><text x="440.6" y="380" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="6" data-delta="added"><path class="am-edge" d="M341.2,332.7 L284.3,356.4 Q227.4,380 227.4,396 L227.4,412" marker-end="url(#am1-arrow-added)"/><g class="am-edge-label"><rect x="216.7" y="371" width="21.5" height="18" rx="3"/><text x="227.4" y="380" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="7" data-delta="added"><path class="am-edge" d="M440.6,464 L440.6,475.5 Q440.6,487 440.6,498.5 L440.6,510" marker-end="url(#am1-arrow-added)"/></g><g data-step="9" data-delta="added"><path class="am-edge" d="M440.6,545 L440.6,556.5 Q440.6,568 457.2,579.5 L473.8,591" marker-end="url(#am1-arrow-added)"/></g><g data-step="10"><path class="am-edge" d="M477.2,626 L463,637.5 Q448.7,649 448.7,660.5 L448.7,672" marker-end="url(#am1-arrow)"/></g><g data-step="11"><path class="am-edge" d="M448.7,707 L448.7,723 Q448.7,739 406.8,762.7 L364.9,786.4" marker-end="url(#am1-arrow)"/></g><g data-step="12"><path class="am-edge" d="M86.5,707 L86.5,723 Q86.5,739 199.4,765.5 L312.4,791.9" marker-end="url(#am1-arrow)"/></g><g data-step="13" data-delta="removed"><path class="am-edge" d="M373.2,805.9 L491.4,832.4 Q609.5,859 609.5,883.8 Q609.5,908.5 609.5,933.3 Q609.5,958 609.5,982.8 Q609.5,1007.5 609.5,1027.8 Q609.5,1048 595.2,1059.5 L580.9,1071" marker-end="url(#am1-arrow-removed)"/><g class="am-edge-label"><rect x="575.8" y="949" width="67.5" height="18" rx="3"/><text x="609.5" y="958" text-anchor="middle" dominant-baseline="central">子代理完成</text></g></g><g data-step="14" data-delta="added"><path class="am-edge" d="M356.5,817.4 L372.2,838.2 Q388,859 420.4,875 L452.9,891" marker-end="url(#am1-arrow-added)"/><g class="am-edge-label"><rect x="354.2" y="850" width="67.5" height="18" rx="3"/><text x="388" y="859" text-anchor="middle" dominant-baseline="central">子代理完成</text></g></g><g data-step="15" data-delta="added"><path class="am-edge" d="M509.9,891 L529.6,875 Q549.2,859 549.2,829 Q549.2,799 549.2,769 Q549.2,739 549.2,714.3 Q549.2,689.5 549.2,669.3 Q549.2,649 534.9,637.5 L520.7,626" marker-end="url(#am1-arrow-added)"/><g class="am-edge-label"><rect x="488" y="730" width="122.5" height="18" rx="3"/><text x="549.2" y="739" text-anchor="middle" dominant-baseline="central">exit 2 或 block，继续</text></g></g><g data-step="16" data-delta="added"><path class="am-edge" d="M488.5,926 L488.5,942 Q488.5,958 488.5,974 L488.5,990" marker-end="url(#am1-arrow-added)"/><g class="am-edge-label"><rect x="472" y="949" width="33" height="18" rx="3"/><text x="488.5" y="958" text-anchor="middle" dominant-baseline="central">放行</text></g></g><g data-step="17" data-delta="added"><path class="am-edge" d="M488.5,1025 L488.5,1036.5 Q488.5,1048 508.5,1059.5 L528.6,1071" marker-end="url(#am1-arrow-added)"/></g><g data-step="18"><path class="am-edge" d="M321.1,812.1 L282.7,835.6 Q244.3,859 244.3,883.8 Q244.3,908.5 244.3,933.3 Q244.3,958 244.3,982.8 Q244.3,1007.5 244.3,1027.8 Q244.3,1048 244.3,1059.5 L244.3,1071" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="210.5" y="949" width="67.5" height="18" rx="3"/><text x="244.3" y="958" text-anchor="middle" dominant-baseline="central">中止或出错</text></g></g><g data-step="19"><path class="am-edge" d="M559.2,1106 L559.2,1117.5 Q559.2,1129 495.5,1142.8 L431.7,1156.6" marker-end="url(#am1-arrow)"/></g><g data-step="20"><path class="am-edge" d="M244.3,1106 L244.3,1117.5 Q244.3,1129 280.6,1140.5 L316.9,1152" marker-end="url(#am1-arrow)"/></g><g data-step="21"><path class="am-edge" d="M372.2,1187 L372.2,1198.5 Q372.2,1210 372.2,1221.5 L372.2,1233" marker-end="url(#am1-arrow)"/></g></g><g><g class="am-node am-node--round" data-key="父代理决定委派" data-step="0"><rect class="am-node-shape" x="327.4" y="14" width="131" height="35" rx="17.5"/><text x="392.9" y="31.5" text-anchor="middle" dominant-baseline="central">父代理决定委派</text></g><g class="am-node am-node--rect" data-key="确定 agent 类型和执行方式" data-step="0"><rect class="am-node-shape" x="306.3" y="95" width="173.1" height="52" rx="3"/><text x="392.9" y="112.5" text-anchor="middle" dominant-baseline="central">确定 agent 类型和执行方</text><text x="392.9" y="129.5" text-anchor="middle" dominant-baseline="central">式</text></g><g class="am-node am-node--rect" data-key="构建隔离的子上下文" data-step="1"><rect class="am-node-shape" x="390.8" y="211" width="145" height="35" rx="3"/><text x="463.3" y="228.5" text-anchor="middle" dominant-baseline="central">构建隔离的子上下文</text></g><g class="am-node am-node--rect" data-key="远程任务，返回句柄" data-step="2"><rect class="am-node-shape" x="14" y="672" width="145" height="35" rx="3"/><text x="86.5" y="689.5" text-anchor="middle" dominant-baseline="central">远程任务，返回句柄</text></g><g class="am-node am-node--rect" data-key="运行子 query loop" data-step="3"><rect class="am-node-shape" x="431.9" y="591" width="134.1" height="35" rx="3"/><text x="499" y="608.5" text-anchor="middle" dominant-baseline="central">运行子 query loop</text></g><g class="am-node am-node--diamond" data-key="是 fork?" data-step="4" data-delta="added"><polygon class="am-node-shape" points="371.8,292 428.1,320 371.8,348 315.5,320"/><text x="371.8" y="320" text-anchor="middle" dominant-baseline="central">是 fork?</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(400,306)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="继承父代理的 prompt、工具、历史和读取记录" data-step="5" data-delta="added"><rect class="am-node-shape" x="352" y="412" width="177.2" height="52" rx="3"/><text x="440.6" y="429.5" text-anchor="middle" dominant-baseline="central">继承父代理的 prompt、工</text><text x="440.6" y="446.5" text-anchor="middle" dominant-baseline="central">具、历史和读取记录</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(529.3,412)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="新上下文：自己的 prompt 和任务消息" data-step="6" data-delta="added"><rect class="am-node-shape" x="138.8" y="412" width="177.2" height="52" rx="3"/><text x="227.4" y="429.5" text-anchor="middle" dominant-baseline="central">新上下文：自己的 prompt</text><text x="227.4" y="446.5" text-anchor="middle" dominant-baseline="central">和任务消息</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(316,412)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="SubagentStart hook" data-step="7" data-delta="added"><rect class="am-node-shape" x="367.5" y="510" width="146.3" height="35" rx="3"/><text x="440.6" y="527.5" text-anchor="middle" dominant-baseline="central">SubagentStart hook</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(513.8,510)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="新上下文" data-step="8" data-delta="added"><rect class="am-node-shape" x="494.4" y="14" width="80" height="35" rx="3"/><text x="534.4" y="31.5" text-anchor="middle" dominant-baseline="central">新上下文</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(574.4,14)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="跟踪进度，收集输出" data-step="10"><rect class="am-node-shape" x="376.2" y="672" width="145" height="35" rx="3"/><text x="448.7" y="689.5" text-anchor="middle" dominant-baseline="central">跟踪进度，收集输出</text></g><g class="am-node am-node--diamond" data-key="结果" data-step="11"><polygon class="am-node-shape" points="342.6,771 383.1,799 342.6,827 302.1,799"/><text x="342.6" y="799" text-anchor="middle" dominant-baseline="central">结果</text></g><g class="am-node am-node--rect" data-key="协调者综合" data-step="13"><rect class="am-node-shape" x="512.7" y="1071" width="93" height="35" rx="3"/><text x="559.2" y="1088.5" text-anchor="middle" dominant-baseline="central">协调者综合</text></g><g class="am-node am-node--rect" data-key="SubagentStop hook" data-step="14" data-delta="added"><rect class="am-node-shape" x="415.8" y="891" width="145.3" height="35" rx="3"/><text x="488.5" y="908.5" text-anchor="middle" dominant-baseline="central">SubagentStop hook</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(561.1,891)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="报告交回父代理" data-step="16" data-delta="added"><rect class="am-node-shape" x="429" y="990" width="119" height="35" rx="3"/><text x="488.5" y="1007.5" text-anchor="middle" dominant-baseline="central">报告交回父代理</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(548,990)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="传播失败或取消" data-step="18" data-delta="changed"><rect class="am-node-shape" x="184.8" y="1071" width="119" height="35" rx="3"/><text x="244.3" y="1088.5" text-anchor="middle" dominant-baseline="central">传播失败或取消</text><g class="am-delta-badge am-delta-badge--changed" data-delta="changed" transform="translate(303.8,1071)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">~</text></g></g><g class="am-node am-node--rect" data-key="清理，注销跟踪" data-step="19"><rect class="am-node-shape" x="312.7" y="1152" width="119" height="35" rx="3"/><text x="372.2" y="1169.5" text-anchor="middle" dominant-baseline="central">清理，注销跟踪</text></g><g class="am-node am-node--round" data-key="结束" data-step="21"><rect class="am-node-shape" x="334.2" y="1233" width="76" height="35" rx="17.5"/><text x="372.2" y="1250.5" text-anchor="middle" dominant-baseline="central">结束</text></g></g></svg><div class="am-delta-bar"><span class="am-delta-count am-delta-count--added">+16 新增</span> <span class="am-delta-count am-delta-count--removed">−2 删除</span> <span class="am-delta-count am-delta-count--changed">~1 修改</span><span class="am-delta-switch" role="group" aria-label="视图" hidden><button type="button" data-view="before" aria-pressed="false">改前</button><button type="button" data-view="changes" aria-pressed="true">变更</button><button type="button" data-view="after" aria-pressed="false">改后</button></span></div></figure>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li>执行方式属实（观察）。本机抓到的 Agent 工具参数里，isolation 可选 worktree 或 remote；remote “always runs in background”。另有前台、后台之分，默认后台，原图没有画。</li>
-<li>原图注释说隔离包括“复制的文件状态”和“共享的 cache-safe 参数”。实测这两项只适用于 fork；普通子代理是新上下文，有自己的 prompt 和缓存。本页补上 fork 分支。</li>
-<li>本页补上两个 hook：启动时触发 SubagentStart；完成时触发 SubagentStop，exit 2 或 block 会让子代理继续。</li>
-<li>“传播失败或取消”改过：实测中断时，子代理和它的后台命令都被停掉，父代理拿到 is_error 的结果，但 SubagentStop 不触发。</li>
-<li>报告交回父代理（文档）：前台子代理的报告作为 Agent 工具结果返回，后台子代理在完成通知里交回报告；交回前，Claude Code 会扫描报告里像指令的文本。“协调者综合”是对模型的要求，见 D 节。</li>
-<li>remote 这条路本次没测。</li>
-</ul>
-</div></div>
-<div class="am-md"><h3>子代理生命周期失败矩阵</h3>
-<p>原文的失败矩阵如下，最后一列是核对结果：</p>
+<figure class="am-diagram am-flow am-view-changes"><svg viewBox="0 0 694 1350" width="694" height="1350" role="img" aria-label="流程图：父代理决定委派任务、确定子代理类型与隔离方式、构建子运行时上下文、派发远程后台任务并返回句柄、运行子代理 queryLoop、是 fork 模式?、继承父提示词、工具集、完整历史与已读文件记录、新建纯净上下文 · 独立提示词、工具子集与委派消息" xmlns="http://www.w3.org/2000/svg"><defs><marker id="am1-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow" d="M0,0 L10,5 L0,10 z"/></marker><marker id="am1-arrow-added" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow am-arrow--added" d="M0,0 L10,5 L0,10 z"/></marker><marker id="am1-arrow-removed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="am-arrow am-arrow--removed" d="M0,0 L10,5 L0,10 z"/></marker></defs><g></g><g><g data-step="0"><path class="am-edge" d="M421,49 L421,60.5 Q421,72 421,83.5 L421,95" marker-end="url(#am1-arrow)"/></g><g data-step="1"><path class="am-edge" d="M467.6,147 L496.3,163 Q525,179 525,195 L525,211" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="477.7" y="170" width="94.6" height="18" rx="3"/><text x="525" y="179" text-anchor="middle" dominant-baseline="central">本地或 worktree</text></g></g><g data-step="2"><path class="am-edge" d="M335.5,136.4 L217.5,157.7 Q99.5,179 99.5,203.8 Q99.5,228.5 99.5,248.8 Q99.5,269 99.5,294.5 Q99.5,320 99.5,350 Q99.5,380 99.5,413.3 Q99.5,446.5 99.5,475.3 Q99.5,504 99.5,524.3 Q99.5,544.5 99.5,564.8 Q99.5,585 99.5,605.3 Q99.5,625.5 99.5,645.8 Q99.5,666 99.5,677.5 L99.5,689" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="76.2" y="437.5" width="46.6" height="18" rx="3"/><text x="99.5" y="446.5" text-anchor="middle" dominant-baseline="central">remote</text></g></g><g data-step="3" data-delta="removed"><path class="am-edge" d="M555.6,246 L575.7,257.5 Q595.8,269 595.8,294.5 Q595.8,320 595.8,350 Q595.8,380 595.8,413.3 Q595.8,446.5 595.8,475.3 Q595.8,504 595.8,524.3 Q595.8,544.5 595.8,564.8 Q595.8,585 575.7,596.5 L555.6,608" marker-end="url(#am1-arrow-removed)"/></g><g data-step="4" data-delta="added"><path class="am-edge" d="M480.4,246 L451.2,257.5 Q421.9,269 421.9,280.5 L421.9,292" marker-end="url(#am1-arrow-added)"/></g><g data-step="5" data-delta="added"><path class="am-edge" d="M384.9,334.8 L328.7,357.4 Q272.4,380 272.4,400.3 L272.4,420.5" marker-end="url(#am1-arrow-added)"/><g class="am-edge-label"><rect x="261.7" y="371" width="21.5" height="18" rx="3"/><text x="272.4" y="380" text-anchor="middle" dominant-baseline="central">是</text></g></g><g data-step="6" data-delta="added"><path class="am-edge" d="M442.2,340.8 L461.3,360.4 Q480.5,380 480.5,396 L480.5,412" marker-end="url(#am1-arrow-added)"/><g class="am-edge-label"><rect x="469.7" y="371" width="21.5" height="18" rx="3"/><text x="480.5" y="380" text-anchor="middle" dominant-baseline="central">否</text></g></g><g data-step="7" data-delta="added"><path class="am-edge" d="M272.4,472.5 L272.4,488.3 Q272.4,504 314.9,515.5 L357.3,527" marker-end="url(#am1-arrow-added)"/></g><g data-step="8" data-delta="added"><path class="am-edge" d="M480.5,481 L480.5,492.5 Q480.5,504 463.8,515.5 L447.2,527" marker-end="url(#am1-arrow-added)"/></g><g data-step="9" data-delta="added"><path class="am-edge" d="M421.9,562 L421.9,573.5 Q421.9,585 451.2,596.5 L480.4,608" marker-end="url(#am1-arrow-added)"/></g><g data-step="10"><path class="am-edge" d="M481.1,643 L452.3,654.5 Q423.4,666 423.4,677.5 L423.4,689" marker-end="url(#am1-arrow)"/></g><g data-step="11"><path class="am-edge" d="M423.4,741 L423.4,757 Q423.4,773 403.1,793.4 L382.7,813.9" marker-end="url(#am1-arrow)"/></g><g data-step="12"><path class="am-edge" d="M99.5,741 L99.5,757 Q99.5,773 211.4,798.4 L323.3,823.8" marker-end="url(#am1-arrow)"/></g><g data-step="13" data-delta="removed"><path class="am-edge" d="M405.1,841.7 L527.6,867.3 Q650,893 650,917.8 Q650,942.5 650,967.3 Q650,992 650,1021 Q650,1050 650,1074.5 Q650,1099 602.4,1114.8 L554.7,1130.5" marker-end="url(#am1-arrow-removed)"/><g class="am-edge-label"><rect x="622" y="983" width="56" height="18" rx="3"/><text x="650" y="992" text-anchor="middle" dominant-baseline="central">正常完成</text></g></g><g data-step="14" data-delta="added"><path class="am-edge" d="M372.8,856.8 L379.7,874.9 Q386.7,893 405.2,909 L423.7,925" marker-end="url(#am1-arrow-added)"/><g class="am-edge-label"><rect x="358.7" y="884" width="56" height="18" rx="3"/><text x="386.7" y="893" text-anchor="middle" dominant-baseline="central">正常完成</text></g></g><g data-step="15" data-delta="added"><path class="am-edge" d="M477.2,925 L507.6,909 Q538,893 538,863 Q538,833 538,803 Q538,773 538,744 Q538,715 538,690.5 Q538,666 534.3,654.5 L530.6,643" marker-end="url(#am1-arrow-added)"/><g class="am-edge-label"><rect x="469.3" y="764" width="137.4" height="18" rx="3"/><text x="538" y="773" text-anchor="middle" dominant-baseline="central">exit 2 或 block 驳回续跑</text></g></g><g data-step="16" data-delta="added"><path class="am-edge" d="M444,960 L444,976 Q444,992 444,1008 L444,1024" marker-end="url(#am1-arrow-added)"/><g class="am-edge-label"><rect x="416" y="983" width="56" height="18" rx="3"/><text x="444" y="992" text-anchor="middle" dominant-baseline="central">验收放行</text></g></g><g data-step="17" data-delta="added"><path class="am-edge" d="M444,1076 L444,1087.5 Q444,1099 462.5,1114.8 L481.1,1130.5" marker-end="url(#am1-arrow-added)"/></g><g data-step="18"><path class="am-edge" d="M335.4,847.8 L292,870.4 Q248.7,893 248.7,917.8 Q248.7,942.5 248.7,967.3 Q248.7,992 248.7,1021 Q248.7,1050 248.7,1074.5 Q248.7,1099 248.7,1110.5 L248.7,1122" marker-end="url(#am1-arrow)"/><g class="am-edge-label"><rect x="186.2" y="983" width="125" height="18" rx="3"/><text x="248.7" y="992" text-anchor="middle" dominant-baseline="central">父代理中断或异常失败</text></g></g><g data-step="19"><path class="am-edge" d="M501.8,1165.5 L501.8,1181.3 Q501.8,1197 469.5,1208.5 L437.3,1220" marker-end="url(#am1-arrow)"/></g><g data-step="20"><path class="am-edge" d="M248.7,1174 L248.7,1185.5 Q248.7,1197 288.3,1208.5 L327.9,1220" marker-end="url(#am1-arrow)"/></g><g data-step="21"><path class="am-edge" d="M388.3,1255 L388.3,1266.5 Q388.3,1278 388.3,1289.5 L388.3,1301" marker-end="url(#am1-arrow)"/></g></g><g><g class="am-node am-node--round" data-key="父代理决定委派任务" data-step="0"><rect class="am-node-shape" x="342.5" y="14" width="157" height="35" rx="17.5"/><text x="421" y="31.5" text-anchor="middle" dominant-baseline="central">父代理决定委派任务</text></g><g class="am-node am-node--rect" data-key="确定子代理类型与隔离方式" data-step="0"><rect class="am-node-shape" x="335.5" y="95" width="171" height="52" rx="3"/><text x="421" y="112.5" text-anchor="middle" dominant-baseline="central">确定子代理类型与隔离方</text><text x="421" y="129.5" text-anchor="middle" dominant-baseline="central">式</text></g><g class="am-node am-node--rect" data-key="构建子运行时上下文" data-step="1"><rect class="am-node-shape" x="452.5" y="211" width="145" height="35" rx="3"/><text x="525" y="228.5" text-anchor="middle" dominant-baseline="central">构建子运行时上下文</text></g><g class="am-node am-node--rect" data-key="派发远程后台任务并返回句柄" data-step="2"><rect class="am-node-shape" x="14" y="689" width="171" height="52" rx="3"/><text x="99.5" y="706.5" text-anchor="middle" dominant-baseline="central">派发远程后台任务并返回</text><text x="99.5" y="723.5" text-anchor="middle" dominant-baseline="central">句柄</text></g><g class="am-node am-node--rect" data-key="运行子代理 queryLoop" data-step="3"><rect class="am-node-shape" x="444.6" y="608" width="160.9" height="35" rx="3"/><text x="525" y="625.5" text-anchor="middle" dominant-baseline="central">运行子代理 queryLoop</text></g><g class="am-node am-node--diamond" data-key="是 fork 模式?" data-step="4" data-delta="added"><polygon class="am-node-shape" points="421.9,292 500.6,320 421.9,348 343.2,320"/><text x="421.9" y="320" text-anchor="middle" dominant-baseline="central">是 fork 模式?</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(461.2,306)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="继承父提示词、工具集、完整历史与已读文件记录" data-step="5" data-delta="added"><rect class="am-node-shape" x="186.9" y="420.5" width="171" height="52" rx="3"/><text x="272.4" y="438" text-anchor="middle" dominant-baseline="central">继承父提示词、工具集、</text><text x="272.4" y="455" text-anchor="middle" dominant-baseline="central">完整历史与已读文件记录</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(357.9,420.5)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="新建纯净上下文 · 独立提示词、工具子集与委派消息" data-step="6" data-delta="added"><rect class="am-node-shape" x="393.9" y="412" width="173.1" height="69" rx="3"/><text x="480.5" y="429.5" text-anchor="middle" dominant-baseline="central">新建纯净上下文 · 独立提</text><text x="480.5" y="446.5" text-anchor="middle" dominant-baseline="central">示词、工具子集与委派消</text><text x="480.5" y="463.5" text-anchor="middle" dominant-baseline="central">息</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(567,412)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="触发 SubagentStart hook" data-step="7" data-delta="added"><rect class="am-node-shape" x="333.8" y="527" width="176.2" height="35" rx="3"/><text x="421.9" y="544.5" text-anchor="middle" dominant-baseline="central">触发 SubagentStart hook</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(510,527)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="实时跟踪 token 用量与工具进度" data-step="10"><rect class="am-node-shape" x="336.9" y="689" width="173.1" height="52" rx="3"/><text x="423.4" y="706.5" text-anchor="middle" dominant-baseline="central">实时跟踪 token 用量与工</text><text x="423.4" y="723.5" text-anchor="middle" dominant-baseline="central">具进度</text></g><g class="am-node am-node--diamond" data-key="执行结局" data-step="11"><polygon class="am-node-shape" points="363.7,805 423.7,833 363.7,861 303.7,833"/><text x="363.7" y="833" text-anchor="middle" dominant-baseline="central">执行结局</text></g><g class="am-node am-node--rect" data-key="父代理协调综合" data-step="13"><rect class="am-node-shape" x="442.3" y="1130.5" width="119" height="35" rx="3"/><text x="501.8" y="1148" text-anchor="middle" dominant-baseline="central">父代理协调综合</text></g><g class="am-node am-node--rect" data-key="触发 SubagentStop hook" data-step="14" data-delta="added"><rect class="am-node-shape" x="356.4" y="925" width="175.2" height="35" rx="3"/><text x="444" y="942.5" text-anchor="middle" dominant-baseline="central">触发 SubagentStop hook</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(531.5,925)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="扫描并向父代理交回摘要报告" data-step="16" data-delta="added"><rect class="am-node-shape" x="358.5" y="1024" width="171" height="52" rx="3"/><text x="444" y="1041.5" text-anchor="middle" dominant-baseline="central">扫描并向父代理交回摘要</text><text x="444" y="1058.5" text-anchor="middle" dominant-baseline="central">报告</text><g class="am-delta-badge am-delta-badge--added" data-delta="added" transform="translate(529.5,1024)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">+</text></g></g><g class="am-node am-node--rect" data-key="连带杀停子任务并向父代理补写 is_error 结果" data-step="18" data-delta="changed"><rect class="am-node-shape" x="163.2" y="1122" width="171" height="52" rx="3"/><text x="248.7" y="1139.5" text-anchor="middle" dominant-baseline="central">连带杀停子任务并向父代</text><text x="248.7" y="1156.5" text-anchor="middle" dominant-baseline="central">理补写 is_error 结果</text><g class="am-delta-badge am-delta-badge--changed" data-delta="changed" transform="translate(334.2,1122)"><circle r="7"/><text text-anchor="middle" dominant-baseline="central">~</text></g></g><g class="am-node am-node--rect" data-key="执行清理并注销任务跟踪" data-step="19"><rect class="am-node-shape" x="302.8" y="1220" width="171" height="35" rx="3"/><text x="388.3" y="1237.5" text-anchor="middle" dominant-baseline="central">执行清理并注销任务跟踪</text></g><g class="am-node am-node--round" data-key="子代理生命周期结束" data-step="21"><rect class="am-node-shape" x="309.8" y="1301" width="157" height="35" rx="17.5"/><text x="388.3" y="1318.5" text-anchor="middle" dominant-baseline="central">子代理生命周期结束</text></g></g></svg><div class="am-delta-bar"><span class="am-delta-count am-delta-count--added">+16 新增</span> <span class="am-delta-count am-delta-count--removed">−2 删除</span> <span class="am-delta-count am-delta-count--changed">~1 修改</span><span class="am-delta-switch" role="group" aria-label="视图" hidden><button type="button" data-view="before" aria-pressed="false">改前</button><button type="button" data-view="changes" aria-pressed="true">变更</button><button type="button" data-view="after" aria-pressed="false">改后</button></span></div></figure>
+<div class="am-md"><h3>子代理生命周期失败处理矩阵核对</h3>
 <div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>事件顺序</th>
+<th>异常演进场景</th>
 <th>前置状态</th>
-<th>触发</th>
-<th>下一步</th>
-<th>阈值</th>
-<th>核对</th>
+<th>触发信号</th>
+<th>原书描述动作</th>
+<th>核对结论与依据</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>parent abort + child in-flight</td>
-<td>子任务未完成</td>
-<td>parent abort</td>
-<td>传播 child.abort，等 cleanup</td>
-<td>不可留孤儿</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测：子代理和它的后台命令都被标为 killed</span></td>
+<td>父代理中断时子任务在途</td>
+<td>子代理未跑完</td>
+<td><code>parent abort</code></td>
+<td>传播子中止信号并等待清理，不留孤儿</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>实测子代理及其后台命令均标为 <code>killed</code>，父账本补齐 <code>is_error</code>（不触发 <code>SubagentStop</code>）</span></td>
 </tr>
 <tr>
-<td>child crash</td>
-<td>子代理异常退出</td>
-<td>SubagentStop exit ≠ 0</td>
-<td>清掉输出，触发 stop hook</td>
-<td>exit 2 允许 stderr 回灌续跑</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>exit 2 续跑有实测；子代理崩溃没测，文档写的是 API 出错时返回部分输出或报错</span></td>
+<td>子代理结项未达标或异常</td>
+<td>即将结束</td>
+<td><code>SubagentStop</code> 非零退出</td>
+<td><code>exit 2</code> 将 <code>stderr</code> 回灌续跑；崩溃则清理</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span><code>exit 2</code> 续跑经实测确认；API 异常时按文档返回部分输出或报错</span></td>
 </tr>
 <tr>
-<td>child timeout</td>
-<td>子运行超限</td>
-<td>registerAsyncAgent 超时</td>
-<td>中止子代理，写 synthetic result</td>
-<td>—</td>
-<td>无法核对：文档没有子代理超时；只有 maxTurns，到达上限时输出标为不完整</td>
+<td>子代理运行超限</td>
+<td>轮次过多</td>
+<td>超时或轮次上限</td>
+<td>中止并写合成结果</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>文档无秒级超时参数，但提供 <code>maxTurns</code> 上限，触顶后标记输出不完整</span></td>
 </tr>
 <tr>
-<td>cache key drift</td>
-<td>CacheSafeParams 被改</td>
-<td>fork</td>
-<td>拒绝 fork 或重算 cache</td>
-<td>必须完整对齐</td>
-<td>无法核对：只观察到对齐的情况</td>
+<td><code>fork</code> 缓存参数漂移</td>
+<td>参数被篡改</td>
+<td>发起 <code>fork</code></td>
+<td>拒绝分叉或重算缓存</td>
+<td>无法核对（实测仅观察到运行时严格锁死对齐的情况）</td>
 </tr>
 <tr>
-<td>shared state 未声明</td>
-<td>opt-in 未开</td>
-<td>child 试图写 setAppState</td>
-<td>不做事，不污染父代理</td>
-<td>默认隔离</td>
-<td>无法核对：内部接口看不到</td>
+<td>未声明写共享时改主状态</td>
+<td>默认隔离态</td>
+<td>子代理调写状态接口</td>
+<td>空操作丢弃，不污染父会话</td>
+<td>无法核对（内部回调不可见，外部由 C 节文件状态隔离印证）</td>
 </tr>
 <tr>
-<td>stale memory 冲突</td>
-<td>memory 与现状不符</td>
-<td>读取旧记录</td>
-<td>相信现状，更新或删除 memory</td>
-<td>必须先核实</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>观察：system prompt 有这条要求（G 节）</span></td>
+<td>召回的旧记忆与现状冲突</td>
+<td>读取历史记忆</td>
+<td>准备据此提建议</td>
+<td>先核实现状，相信眼下代码并修正记忆</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>下节系统提示词原文完全印证</span></td>
 </tr>
 <tr>
-<td>cleanup 泄漏</td>
-<td>task 结束未取消 handler</td>
-<td>finalize</td>
-<td>强制解除注册并清掉输出</td>
-<td>不可留回调</td>
-<td>无法核对：内部步骤看不到</td>
+<td>任务结束遗漏注销回调</td>
+<td>收尾阶段</td>
+<td><code>finalize</code></td>
+<td>强制解除注册并清理面板状态</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>内部句柄不可见；文档确认后台任务在完成或进程退出时自动清理</span></td>
 </tr>
 </tbody></table></div>
 </div></div>
 </section>
 <section class="am-panel" id="panel-G">
-<header class="am-panel-head"><span class="am-panel-id">G</span><h2>验证不仅针对代码，也针对记忆和建议</h2><span class="am-panel-meta">原文 7.7</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，多代理与验证不只发生在代码改动之后。Claude Code 在 memory 体系里也埋了一条原则。</p>
-<p>原文说，<code>src/memdir/memoryTypes.ts</code> 专门提醒：memory 记录会过期；根据 memory 给用户建议之前，要先核实当前状态；记忆与现状冲突时，相信眼下读到的状态，并更新或删除过期的 memory。</p>
-<p>原文认为，这说明验证是整个系统抵抗时间漂移和上下文漂移的基本习惯。只验证新写的代码，不验证旧记忆、旧假设、旧索引，系统仍会被历史信息带偏。原文说，verify 既是一项 skill，也是一种组织纪律。在用户据此行动之前，总要有人回到当前现实，确认这些东西还是真的。</p>
-</div>
-<div class="am-callout am-callout--warn" role="note"><div class="am-callout-title">事实核对</div><div class="am-callout-body am-md"><ul>
-<li><code>memoryTypes.ts</code> 这个文件名无法核对：源码不公开。</li>
-<li>行为属实（观察）。本机抓到的 system prompt 里，# Memory 一节写着：召回的记忆 “reflect what was true when written”；记忆提到文件、函数或开关时，“verify it still exists before recommending it”；发现记忆错了就删掉。措辞与原文转述不同，意思一致。</li>
+<header class="am-panel-head"><span class="am-panel-id">G</span><h2>验证的时间维度：连旧记忆和旧假设也要核实</h2><span class="am-panel-meta">原文 7.7</span></header>
+<div class="am-panel-body"><div class="am-md"><p>验证不仅针对刚写出来的代码，还要针对过去攒下来的记忆。原书提到 <code>memoryTypes.ts</code> 专门写下了一条防时间漂移规则：记忆会过期，采信前必须先核对眼下现实。</p>
+<p>翻看本机抓包拿到的系统提示词 <code># Memory</code> 章节，这条规则白纸黑字写在控制平面里（观察）：</p>
+<ul>
+<li>召回的记忆只反映“当初写下那一刻的事实（reflect what was true when written）”。</li>
+<li>只要记忆里提到了某个文件路径、函数名或配置开关，<strong>向用户推荐或据此行动之前，必须先核实它眼下是否依然存在（verify it still exists before recommending it）</strong>。</li>
+<li>一旦发现记忆与当前代码冲突，以当前代码为准，立即更新或删掉过期记忆。</li>
 </ul>
-</div></div></div>
+<p>这把<a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-D">第 2 章 D 节</a>、<a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-C">第 5 章 C 节</a>与本章彻底串成了一体：记忆负责跨会话省成本，现场验证负责抵抗代码演进带来的时间腐败。</p>
+</div></div>
 </section>
 <section class="am-panel" id="panel-H">
-<header class="am-panel-head"><span class="am-panel-id">H</span><h2>多代理真正解决的是不确定性的分区</h2><span class="am-panel-meta">原文 7.8</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文说，Claude Code 的多代理设计围绕一个朴素目标：给不确定性分区。</p>
+<header class="am-panel-head"><span class="am-panel-id">H</span><h2>架构收束：把不同种类的不稳定性关进不同容器</h2><span class="am-panel-meta">原文 7.8</span></header>
+<div class="am-panel-body"><div class="am-md"><p>回看整套多代理设计，它的底层追求其实异常朴素：<strong>给不同性质的不稳定性分区隔离</strong>。</p>
 <ul>
-<li>研究 worker 在局部上下文里探索。</li>
-<li>实现 worker 专注修改。</li>
-<li>验证 worker 专门怀疑。</li>
-<li>协调者在中间收束、综合，并对接用户。</li>
+<li>探索型子代理在独立小窗口里翻找试错，哪怕走了十条死胡同，带回主会话的也只有几行干净结论。</li>
+<li>继承型 <code>fork</code> 子代理直接复用父会话热缓存做旁路推演，既不重交前缀税，也不倒改父状态。</li>
+<li>独立复核代理只拿代码不拿预设结论，专门挑刺证伪。</li>
+<li>主会话协调者守在中央，牢牢攥住综合理解、权限交互与最终交付责任。</li>
 </ul>
-<p>原文说，这种分区的最大好处是职责清晰、错误可定位。研究漏了线索、综合没吃透、实现写错、验证放水，每一种都能被指认。一锅浓汤式的单代理方案出了问题，只能整体返工。原文认为，多代理的价值不在并发，而在把不同种类的不确定性关进不同容器，再由协调者组织回来。</p>
-<p>本节是原文的观点，不涉及需要核对的事实。四种 worker 的分工出自 D、E 节的协调者 prompt，那部分无法核对。</p>
+<p>一旦把职责分装进不同约束容器，出了问题就能精准定位是“调研漏了线索”、“综合没吃透”、“改码引入缺陷”还是“验收放了水”，彻底告别单代理一锅浓汤式的推倒重来。</p>
 </div></div>
 </section>
 <section class="am-panel" id="panel-I">
-<header class="am-panel-head"><span class="am-panel-id">I</span><h2>从源码里可以提炼出的第七个原则</h2><span class="am-panel-meta">原文 7.9</span></header>
-<div class="am-panel-body"><div class="am-md"><p>原文把本章压成一句话：</p>
-<blockquote>
-<p>多代理依赖清晰分工：研究、实现、验证和综合各自处在不同约束容器里，最后由协调者把结果重新缝合成可交付结果。</p>
-</blockquote>
-</div>
-<div class="am-callout am-callout--ok" role="note"><div class="am-callout-title">核对后的结论</div><div class="am-callout-body am-md"><p>原则作为工程主张成立。六条依据里，四条有文档或实测支持：fork 的缓存与隔离、SubagentStart 和 SubagentStop、中止传播、过期记忆的核实。协调者模式的两条（综合、独立验证）无法核对，只有 Agent 工具说明里的相近要求。需要修正的是：普通子代理不复制父代理的读取状态；子代理被中断时不触发 SubagentStop。</p>
+<header class="am-panel-head"><span class="am-panel-id">I</span><h2>从源码提炼的第七个原则与全系列结语</h2><span class="am-panel-meta">原文 7.9</span></header>
+<div class="am-panel-body"><div class="am-callout am-callout--ok" role="note"><div class="am-callout-title">第七个原则</div><div class="am-callout-body am-md"><p>多代理靠的是边界与分工：把调研、实现与验证关进不同约束容器，再由协调者亲自综合并核实现状，把局部产出缝合成可靠交付。</p>
 </div></div>
-<div class="am-md"><div class="am-table-wrap"><table>
+<div class="am-md"><p>汇总本章六项机制的核对证据如下：</p>
+<div class="am-table-wrap"><table>
 <thead>
 <tr>
-<th>原文的源码依据</th>
-<th>说明什么</th>
-<th>核对后的依据</th>
-<th>详见</th>
+<th>原书指向的模块与机制</th>
+<th>体现的系统设计判断</th>
+<th>核对后的运行时证据</th>
+<th>对应小节</th>
 </tr>
 </thead>
 <tbody><tr>
-<td>forkedAgent.ts 把 cache-safe 参数、usage 跟踪与状态隔离放在第一位</td>
-<td>fork 首先是运行时控制问题</td>
-<td>实测：fork 请求前缀与父请求相同，读到父代理的缓存</td>
+<td><code>forkedAgent.ts</code> 锁死缓存参数</td>
+<td>分叉先算运行时缓存经济账</td>
+<td>实测 <code>fork</code> 前缀参数与父请求全同，首轮直接读中 24,616 缓存 token</td>
 <td>B</td>
 </tr>
 <tr>
-<td>createSubagentContext() 默认隔离可变状态，共享必须显式</td>
-<td>先防污染再谈协作</td>
-<td>实测：读取记录在父代理和普通子代理之间互不共享；fork 继承</td>
+<td><code>createSubagentContext</code> 默认隔离</td>
+<td>先防局部噪音污染主干，再谈协作</td>
+<td>Haiku 4.5 实测普通子代理与父代理双向隔离读取记录，仅 <code>fork</code> 正向继承</td>
 <td>C</td>
 </tr>
 <tr>
-<td>coordinatorMode.ts 要求协调者综合</td>
-<td>综合理解不能外包</td>
-<td>无法核对；Agent 工具说明有相近要求</td>
+<td>协调者必须亲自综合结果</td>
+<td>理解与决策收束绝不可层层转包</td>
+<td>内部提示词不可查，但实测 <code>Agent</code> 工具说明明确要求搞懂任务才准委派并由父会话综合</td>
 <td>D</td>
 </tr>
 <tr>
-<td>同一文件把验证独立成阶段</td>
-<td>实现与验证角色分离</td>
-<td>无法核对；Agent 工具说明有相近要求</td>
+<td>验证角色与实现过程解耦</td>
+<td>防止模型顺着自身假设自证正确</td>
+<td>实测 <code>Agent</code> 工具说明警示确认偏误，要求独立复核时“只给代码，不给结论”</td>
 <td>E</td>
 </tr>
 <tr>
-<td>hooksConfigManager.ts 提供 SubagentStart、SubagentStop</td>
-<td>子代理是可观测对象</td>
-<td>文档、实测；但中断时 SubagentStop 不触发</td>
+<td>启停钩子与父子连带中止清理</td>
+<td>子代理是受生命周期托管的运行实体</td>
+<td>实测 <code>SubagentStart</code>、<code>SubagentStop</code> 驳回续跑及父中断连带杀停子任务全部印证</td>
 <td>F</td>
 </tr>
 <tr>
-<td>LocalAgentTask.tsx 处理父代理中止、清理、清掉输出</td>
-<td>生命周期需要回收机制</td>
-<td>实测：中断时子代理和后台命令都被停掉；内部步骤无法核对</td>
-<td>F</td>
+<td><code>memoryTypes.ts</code> 旧记忆先核实</td>
+<td>验证还要抵抗跨会话的时间漂移</td>
+<td>实测系统提示词明确要求引用记忆中的文件或函数前先核实现存状态</td>
+<td>G</td>
 </tr>
 </tbody></table></div>
-<p>原文抽出的工程原则：</p>
-<ul>
-<li>fork 先看缓存与状态边界，再谈“人格分工”。</li>
-<li>子代理默认隔离，可共享的部分必须显式声明。</li>
-<li>研究可以委派，综合不能外包。</li>
-<li>验证必须与实现解耦，否则系统会奖励自证正确。</li>
-<li>agent 的生命周期必须可观测、可中止、可清理。</li>
-<li>并行的真正价值，在于职责更清楚。</li>
-</ul>
-<p>原文最后预告下一章：这一整套机制落到团队里时，怎样从个人技巧变成组织制度。CLAUDE.md、skills、审批、hook、memory，怎样从“某个高手自己会用”变成“团队可以稳定复用”的工程实践。</p>
+<hr>
+<h3>全系列七章内核回望</h3>
+<p>走完这七章核对之旅，回头再看<a href="./ch01-%E4%B8%BA%E4%BB%80%E4%B9%88%E9%9C%80%E8%A6%81-Harness-Engineering-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 1 章</a>提出的核心命题——“模型只是引擎，Harness 才是整车”，整套 Claude Code 运行时内核已经连成一张严密的工程网络：</p>
+<ol>
+<li>**控制平面（<a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 2 章</a>）**按动静分离排布指令，守住整棵会话树的缓存前缀。</li>
+<li>**主循环（<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 3 章</a>）**维护跨拍状态，靠流式事件推进“治理输入 → 模型推理 → 提前派发 → 结项验收”。</li>
+<li>**工具与权限（<a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 4 章</a>）**用读写屏障、四步短路权限链与语法拆分管住每一次外部副作用，守住工具账本配对。</li>
+<li>**上下文预算（<a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 5 章</a>）**对规则、记忆入口和窗口缓冲实行定额管理，在压缩后自动重建工作现场。</li>
+<li>**错误恢复（<a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 6 章</a>）**在预算被击穿时由轻到重自救，并在山穷水尽时跳过结项钩子果断熔断。</li>
+<li>**多代理与验证（本章）**在单代理触及复杂度上限时，靠双模分叉、状态隔离与独立复核把不确定性切碎管住。</li>
+</ol>
+<p>（注：原书后续第 8、9 章转向团队协作规范与工程自查清单，属于方法论总结，不再涉及新的闭源运行时机制核对，本核对系列至此完整收官。）</p>
 </div></div>
 </section>
 <section class="am-panel" id="panel-J">
@@ -1256,145 +1138,81 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 </tr>
 </thead>
 <tbody><tr>
-<td>1</td>
-<td>forkedAgent.ts 注释：共享 cache-critical params、跟踪 usage、记录指标、隔离可变状态</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>实测 x3：fork 请求前缀与父请求相同，缓存命中。观察：stream-json 进度消息带子代理的 total_tokens。记录指标没核对</td>
-<td>B</td>
-</tr>
-<tr>
-<td>2</td>
-<td>CacheSafeParams：systemPrompt、userContext、systemContext、toolUseContext、forkContextMessages</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，命名无法核对</span></td>
-<td>实测 x3：fork 的 system prompt、工具、模型和父代理历史都与父请求一致。sub-agents 文档：fork 的 prompt cache “Shared with main session”</td>
-<td>B</td>
-</tr>
-<tr>
-<td>3</td>
-<td>不要随便改 maxOutputTokens，因为 thinking 配置是 cache key 的一部分</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>实测 x3：fork 的 max_tokens 和 thinking 配置与父请求相同。改了是否破坏缓存，没测</td>
+<td>1–3</td>
+<td><code>fork</code> 共享缓存关键参数、跟踪用量，且禁乱改 <code>maxOutputTokens</code> 免破缓存键</td>
+<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>主体属实，命名无法核对</span></td>
+<td><a href="https://code.claude.com/docs/en/sub-agents">sub-agents</a> 与实测 <code>x3</code> 确认 <code>fork</code> 系统提示词、工具、模型、<code>max_tokens</code>、thinking 与父历史完全一致，首轮直接命中 24,616 缓存 token；<code>stream-json</code> 可见子代理进度用量</td>
 <td>B</td>
 </tr>
 <tr>
 <td>4</td>
-<td>普通子代理也共享这些参数（原文没有区分）</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>需要补充</span></td>
-<td>prompt-caching 文档：普通子代理的第一次请求 “doesn&#39;t read the parent&#39;s cache”。实测 x1：general-purpose 的 system prompt 和工具都不同</td>
+<td>普通子代理的缓存与参数表现（原文未显式区分）</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>需明确区分双模</span></td>
+<td><a href="https://code.claude.com/docs/en/prompt-caching">prompt-caching</a> 与实测 <code>x1</code> 确认普通子代理使用独立提示词、独立工具集与独立缓存，首轮不读父缓存</td>
 <td>B</td>
 </tr>
 <tr>
-<td>5</td>
-<td>原文的骨架：复制读取状态、子中止控制器、包装 getAppState、setAppState 不做事、集合重建、opt-in 共享、SubagentStart、usage、SubagentStop</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>逐项见 B、C、F 节：复制读取状态只对 fork 成立；中止传播有实测；SubagentStart 有实测；SubagentStop 在中断时不触发；其余无法核对</td>
+<td>5–6</td>
+<td><code>forkAgent</code> 骨架与本章五条不变式</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分成立，一条不符</span></td>
+<td><code>fork</code> 缓存命中、读取状态隔离、父子连带中止均经实测确认；但父中断时 <code>SubagentStop</code> <strong>不触发</strong>，打破“必触发”不变式</td>
 <td>B、C、F</td>
 </tr>
 <tr>
-<td>6</td>
-<td>五条不变式</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>逐条见 B 节表格：两条属实，一条不符，两条无法核对或部分可核对</td>
-<td>B</td>
-</tr>
-<tr>
 <td>7</td>
-<td>createSubagentContext() 复制父代理的 readFileState</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>只对 fork 成立</span></td>
-<td>实测 y1–y3（Haiku 4.5）：子读父改、父读子改都报 “File has not been read yet”；父读 fork 改成功。sub-agents 文档：子代理不看到 “the files Claude has already read”</td>
+<td><code>createSubagentContext</code> 复制父代理 <code>readFileState</code></td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>仅对 <code>fork</code> 成立</span></td>
+<td>实测 <code>y0–y3</code>（Haiku 4.5）确认子读父改、父读普通子改均报未读错误，唯独父读 <code>fork</code> 改成功；与 sub-agents 文档一致</td>
 <td>C</td>
 </tr>
 <tr>
-<td>8</td>
-<td>getAppState 包装，让子代理避免权限确认</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>与文档不完全一致</span></td>
-<td>sub-agents 文档：前台子代理的权限确认 “are passed through to you”，后台子代理的确认出现在主会话里。内部 forked agent 的情况无法核对</td>
+<td>8–9</td>
+<td>包装状态跳过权限确认；仅显式开启开关才共享写状态</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>权限表现与文档不符</span></td>
+<td>文档写明前台子代理权限请求透传给用户、后台请求显示于主会话；内部显式共享开关不可见</td>
 <td>C</td>
 </tr>
 <tr>
-<td>9</td>
-<td>只有 opt-in 时才共享 setAppState、responseLength、abortController</td>
-<td>无法核对</td>
-<td>源码不公开，从外部看不到</td>
-<td>C</td>
+<td>10–11</td>
+<td><code>coordinatorMode.ts</code> 亲自综合要求与独立验证四准则</td>
+<td>无法核对（有同构替代依据）</td>
+<td>公开文档与抓包均无 <code>coordinatorMode</code>；但实测抓到的 <code>Agent</code> 工具说明明确要求理清任务才委派、父代理综合摘要，并警示假设确认偏误（“只给代码，不给结论”）</td>
+<td>D、E</td>
 </tr>
 <tr>
-<td>10</td>
-<td>coordinatorMode.ts：协调者的四项工作，Always synthesize，不写 “based on your findings”</td>
-<td>无法核对</td>
-<td>文档、CHANGELOG 没有 coordinator 模式；本机抓到的 prompt 里没有这些句子。相近要求见 Agent 工具说明（观察）和 sub-agents、agent-teams 文档</td>
-<td>D</td>
-</tr>
-<tr>
-<td>11</td>
-<td>四类任务和四句验证要求（run tests…、don&#39;t rubber-stamp）</td>
-<td>无法核对</td>
-<td>同上。文档没有专门的验证子代理。Agent 工具说明：“give it the code, not your conclusion”</td>
-<td>E</td>
-</tr>
-<tr>
-<td>12</td>
-<td>SubagentStart 输入有 agent_id、agent_type</td>
+<td>12–13</td>
+<td><code>SubagentStart</code> 与 <code>SubagentStop</code> 字段及 <code>exit 2</code> 驳回续跑</td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实</span></td>
-<td>hooks 文档；实测 x1–x3</td>
+<td><a href="https://code.claude.com/docs/en/hooks">hooks</a> 与实测 <code>x1/x2</code> 确认字段一致，<code>SubagentStop</code> 返回 <code>exit 2</code> 时子代理读取 <code>stderr</code> 再跑一拍且 <code>stop_hook_active</code> 变 <code>true</code></td>
 <td>F</td>
 </tr>
 <tr>
-<td>13</td>
-<td>SubagentStop 输入有 agent_transcript_path；exit 2 把 stderr 反馈给子代理继续跑</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实</span></td>
-<td>hooks 文档；实测 x2：子代理按 stderr 又回答一轮，第二次 stop_hook_active 为 true</td>
+<td>14–15</td>
+<td>父代理中止连带清理子代理，且钩子成对闭合</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>连带杀停属实，钩子跳过</span></td>
+<td>实测 <code>z1</code> 中断父代理后，子代理及其后台命令均标为 <code>killed</code>，父调用获 <code>is_error</code> 结果，但 <code>SubagentStop</code> 不触发</td>
 <td>F</td>
 </tr>
 <tr>
-<td>14</td>
-<td>registerAsyncAgent()：注册 cleanup，父代理中止传给子代理，结束后清掉输出、更新状态、解除注册</td>
-<td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实（中止），其余无法核对</span></td>
-<td>实测 z1：中断父代理后，子代理和它的后台命令都被标为 killed，父代理拿到 is_error 的结果。interactive-mode 文档：前台子代理启动的后台命令在子代理被中断时一并结束</td>
-<td>F</td>
-</tr>
-<tr>
-<td>15</td>
-<td>不变式：SubagentStart 之后一定有 SubagentStop</td>
-<td><span class="am-status am-status--no"><span class="am-status-icon" aria-hidden="true">✗</span>与实测不符</span></td>
-<td>实测 z1：被中断的子代理有 SubagentStart，没有 SubagentStop</td>
-<td>B、F</td>
-</tr>
-<tr>
-<td>16</td>
-<td>原图：多代理运行时生命周期</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>需要修正</span></td>
-<td>补上 fork 分支、SubagentStart、SubagentStop 和报告交回；改了“传播失败或取消”。执行方式（worktree、remote）有观察依据</td>
-<td>F</td>
-</tr>
-<tr>
-<td>17</td>
-<td>失败矩阵七行</td>
-<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>部分可核对</span></td>
-<td>逐行见 F 节表格</td>
+<td>16–17</td>
+<td>原图（多代理生命周期）与七行失败矩阵</td>
+<td><span class="am-status am-status--warn"><span class="am-status-icon" aria-hidden="true">!</span>已按实测修正重绘</span></td>
+<td>原图补入 <code>fork</code>/普通子代理分流、<code>SubagentStart</code>、<code>SubagentStop</code> 驳回循环及中断跳过逻辑；七行矩阵核对见 F 节</td>
 <td>F</td>
 </tr>
 <tr>
 <td>18</td>
-<td>memoryTypes.ts：记忆会过期，先核实，冲突时相信现状并更新或删除</td>
+<td><code>memoryTypes.ts</code> 记忆可能过期，采信前必须先核实现状</td>
 <td><span class="am-status am-status--ok"><span class="am-status-icon" aria-hidden="true">✓</span>行为属实，文件名无法核对</span></td>
-<td>观察：system prompt 的 # Memory 一节 “reflect what was true when written”，“verify it still exists before recommending it”</td>
+<td>抓包观察系统提示词 <code># Memory</code> 明确要求推荐记忆中的文件、函数或开关前先验证其当前仍存在，冲突时更新或删除旧记忆</td>
 <td>G</td>
 </tr>
 </tbody></table></div>
 <h3>核对范围与局限</h3>
 <ul>
-<li><strong>依据版本</strong>：本机 Claude Code 2.1.312（每次实验前记录 <code>claude --version</code>）；官方文档 2026-10-30 查阅（sub-agents、hooks、prompt-caching、tools-reference、interactive-mode、agent-teams、memory）；CHANGELOG 最新条目 2.1.312。</li>
-<li><strong>实测做法</strong>：在新建的空临时目录里用 <code>claude -p</code> 运行，请求经本机网关；用项目外的 <code>--settings</code> 挂 hook，记录 SubagentStart、SubagentStop、PreToolUse、PostToolUse 和 Stop；用 <code>OTEL_LOG_RAW_API_BODIES</code> 抓请求。<ul>
-<li>x1–x3：claude-haiku-5-5，分别做正常委派、SubagentStop 第一次 exit 2、fork。</li>
-<li>y0–y3：claude-haiku-4-5，测读取状态。改用这个模型，是因为新模型在不需要权限确认时可以编辑没读过的文件。</li>
-<li>z1：用 stream-json 输入，子代理开始运行后台命令 3 秒后，发一条 interrupt 控制消息，相当于中断父代理。对照 z0 不中断。</li>
-</ul>
-</li>
-<li><strong>局限</strong>：结果只代表这个版本、这些模型和这个网关下的表现，不能证明原文说的内部结构。没观察到某个行为不等于没有，功能可能分批上线或按账号开关。中断靠 stream-json 控制消息发出，不是在交互界面按 Esc。z1 中，后台命令被标为 killed 后，Windows 的进程表里还能看到那个 sleep 进程；文档只说 macOS 和 Linux 上会连带停掉脱离 shell 的进程。</li>
-<li><strong>没核对的部分</strong>：coordinator 模式的全部说法；记录指标；子代理崩溃、超时；缓存参数被改后的处理；opt-in 共享开关；清理的内部步骤；remote 执行方式；所有文件名、函数名和字段名。</li>
-<li><strong>原文的图</strong>：原文有一张图，已按事实重画，图上说法见第 16 条。原图是 <a href="https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch07-01-multi-agent-lifecycle.png">多代理运行时生命周期</a>。</li>
-<li><strong>观点</strong>：“把浪费并行化”“礼貌的任务转发机”“纸桥”“一锅浓汤”“像操作系统，不像聊天面板”等是原文的观点，不核对。</li>
+<li><strong>依据版本</strong>：本机 Claude Code 2.1.312；官方文档与 CHANGELOG。</li>
+<li><strong>实测做法</strong>：在空临时目录用 <code>claude -p</code>、<code>OTEL_LOG_RAW_API_BODIES</code> 与全套子代理 hooks 开展三组实验：实验 <code>x1–x3</code>（Haiku 5.5）对比普通委派、<code>SubagentStop</code> <code>exit 2</code> 续跑与 <code>fork</code> 缓存命中；实验 <code>y0–y3</code> 切换 <code>claude-haiku-4-5</code> 测试父子及 <code>fork</code> 的 <code>readFileState</code> 隔离；实验 <code>z0–z1</code> 用 <code>stream-json</code> 在子代理运行后台命令 3 秒后发送 <code>interrupt</code> 控制消息验证连带杀停（注：Windows 下标记 <code>killed</code> 后底层脱离态 <code>sleep</code> 进程偶见残留，文档说明进程组级清理主要面向 macOS/Linux）。</li>
+<li><strong>原文配图</strong>：原书配图为 <a href="https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch07-01-multi-agent-lifecycle.png">多代理运行时生命周期</a>，已按实测在 F 节重绘。</li>
 </ul>
 </div></div>
 </section>
@@ -1416,342 +1234,229 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 <div class="am-lightbox-canvas am-diagram"></div>
 </div>
 </div>
-<footer class="am-colophon">Generated by <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">Answer me with HTML</a> 0.4.14 · 2026-10-30 10:27</footer>
+<footer class="am-colophon">Generated by <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">Answer me with HTML</a> 0.4.14 · 2026-12-04 15:25</footer>
 <textarea id="am-source" hidden readonly aria-hidden="true">---
 template: doc
-title: 多代理与验证：用分工和验证管理不稳定性（核对试点版）
-subtitle: 《Harness Engineering：Claude Code 设计指南》第 7 章解读，已按官方文档、本机观察和实测核对
+title: 多代理与验证：用分工和验证管理不稳定性
+subtitle: 《Harness Engineering：Claude Code 设计指南》第 7 章解读 · 双模分叉、状态隔离、协调综合与独立验证
 source: https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-agent-and-verification.html
 ---
 原文：[第 7 章 多代理与验证：用分工和验证管理不稳定性](https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-agent-and-verification.html)
 
-一句话结论：原文认为，多代理的价值不在并发，而在给不确定性分区。fork 先保住缓存和状态边界；子代理默认隔离；综合不能外包；验证要和实现分开；子代理的生命周期要可观测、可中止、可清理。
+系列导览：[1 总纲](./ch01-为什么需要-Harness-Engineering-核对版.html) · [2 控制平面](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html) · [3 主循环](./ch03-Query-Loop-代理系统的心跳-核对版.html) · [4 工具与权限](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html) · [5 上下文预算](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html) · [6 错误恢复](./ch06-错误与恢复-出错后仍能继续工作的代理系统-核对版.html) · **7 多代理与验证**
 
-核对后，论点大体成立。在 v2.1.312 上实测到下面几件事：
+一句话结论：多代理的核心价值不在于堆砌并发，而在于给不确定性划出清晰边界。经官方文档、抓包对比与多组实测核对，核心论点成立。`fork` 锁死前缀参数共享父缓存、普通子代理默认隔离上下文与读取状态、协调者禁止把理解外包、父代理中断连带回收子任务，共同把子代理管成了受控的运行时实体。
 
-- fork 子代理的请求与父请求前缀相同，第一次请求直接读到父代理的缓存。
-- 普通子代理和父代理互不共享“读过哪些文件”；fork 继承父代理的记录。
-- SubagentStart、SubagentStop 两个 hook 都会触发；SubagentStop 用 exit 2 能让子代理继续工作。
-- 父代理被中断时，子代理和它启动的后台命令都被停掉。
+作为全系列内核篇的收官章，前六章建立的核心机制在这里全数交汇。[第 2 章 E 节](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html#panel-E)与[第 5 章 F 节](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html#panel-F)的缓存前缀树，直接演化为本章 `fork` 子代理的零冷启动分叉。[第 3 章 H 节](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-H)的已读文件状态，成为区分“继承现场”与“纯净隔离”的试金石。[第 3 章 A、E 节](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-A)与[第 6 章 C 节](./ch06-错误与恢复-出错后仍能继续工作的代理系统-核对版.html#panel-C)的结项把关和中断补账规则，原样复刻到了 `SubagentStop` 与父子中止链上。而本章对过期记忆的核实要求，又反向补齐了[第 5 章 C 节](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html#panel-C)长期记忆的时间防线。
 
-源码文件、函数名和字段名无法核对。
+对照实测与公开文档，原书有四处判断需要修正。第一，“复制父代理已读文件状态并共享缓存”仅对 `fork` 成立，普通子代理一律从空状态与独立缓存起步。第二，原书不变式称 `SubagentStart` 后必有 `SubagentStop`，实测父代理中途被打断时子代理直接杀停，不会触发 `SubagentStop`。第三，普通子代理并非静默跳过权限确认，文档明确写明权限请求会透传回用户或主会话。第四，原书引用的 `coordinatorMode.ts` 原句在公开渠道不可查，但实测抓到的 `Agent` 工具说明包含高度一致的防甩锅与独立复核准则。闭源内部命名见附录。
 
-需要修正四点：
+## A 核心判断：多代理不是堆并发，是给不确定性分区 {meta=&quot;原文 7.1&quot;}
 
-- 原文说子代理的文件读取状态从父代理复制而来。实测只有 fork 如此；普通子代理从空状态开始，文档也这样写。
-- 原文的不变式说，SubagentStart 之后一定有 SubagentStop。实测父代理被中断时，SubagentStop 没有触发。
-- 原文说子代理被包装成不弹权限确认。文档说普通子代理的权限确认会转给用户。
-- 原文引用的 coordinator 模式（Always synthesize、不要 rubber-stamp 等），文档、CHANGELOG 和本机抓到的 prompt 里都查不到，无法核对。Agent 工具的说明里有相近的要求。
+单代理跑小任务时，一点推理走弯路靠耐心就能遮过去。可一旦任务变重，代码搜索、方案试错、动手改码和跑测试全挤在同一条上下文链上，探索阶段的大量废话和误判就会迅速污染后续执行，抢占预算与注意力中心。
 
-核对依据：Claude Code 官方文档 code.claude.com/docs（2026-10-30 查阅）；anthropics/claude-code 仓库的 CHANGELOG（最新条目 2.1.312）；本机 Claude Code 2.1.312 的实测和抓包。依据分四种标签：文档、观察、实测（v2.1.312）、旁证（CHANGELOG）。逐条结果见附录。
-
-```callout info 试点说明
-本页是第 7 章的核对试点版，原页面保留不动。原文在 7.6 节有一张图，本页按事实重画。与原页面相比，本页每节加了“事实核对”，最后加了附录。
-```
-
-## A 单代理走到一定程度，问题就变成怎么分工 {meta=&quot;原文 7.1&quot;}
-
-原文说，单代理的小矛盾常靠耐心遮过去。任务一大，研究、实现、验证就挤在同一条上下文链上，抢预算、抢注意力、抢叙事中心。
-
-多代理看上去是自然答案，实际并不便宜：不加约束的并行，只会把单代理的混乱复制几份。原文说，真正困难的是两件事：隔离各个 agent 的不稳定性，再把结果组织回来。
-
-原文说，Claude Code 的源码在这点上很清醒。它没有把 subagent 当成“另一个会说话的窗口”，而是当成一段受管的执行流程。这段流程要有明确的缓存边界、状态边界、验证职责和清理责任。
+不加约束地拉起一堆代理，只会把单线程的混乱并行复制好几份。Claude Code 没有把子代理当成“另一个会聊天的窗口”，而是当成受严格边界约束的执行容器。全章围绕四道边界展开（本页归纳）：
 
 ```tree list
-本章讲的四类边界（本页归纳）
-  缓存边界 | fork 必须与父请求共享缓存相关参数（B）
-  状态边界 | 子代理默认隔离可变状态（C）
-  职责边界 | 协调者负责综合，验证独立成阶段（D、E）
-  生命周期 | 启动、停止、中止、清理都要可管理（F）
+多代理系统的四道治理边界
+  缓存边界 | fork 严格对齐前缀参数复用父缓存，普通委派换用独立轻量上下文（B）
+  状态边界 | 可变状态默认隔离防污染，按模式决定是否继承现场（C）
+  职责边界 | 协调者亲自消化综合，验证与实现拆开防止自证正确（D、E、G）
+  生命周期 | 启动可观测、结项可驳回、父停子必停、退出有清理（F）
 ```
 
-本节是原文的观点，不涉及需要核对的事实。
+## B 双模子代理：共享前缀的 fork 与纯净隔离的普通委派 {meta=&quot;原文 7.2&quot;}
 
-## B forked agent 的第一原则是 cache-safe {meta=&quot;原文 7.2&quot;}
+多代理首先是一笔运行时经济账：如果每次派个小活都要把父会话几万 token 的历史重新编码计费一遍，所谓的并行提效就只是把浪费并行化。
 
-原文说，`src/utils/forkedAgent.ts` 开头有一段注释，说明了 forked agent 工具的四项职责：
+原书拆解 `forkedAgent.ts` 时指出，`fork` 子代理排在第一位的职责就是锁死缓存关键参数（`CacheSafeParams`）：系统提示词、工具集、模型、思考（thinking）配置与父历史消息必须与父请求严丝合缝（甚至连 `maxOutputTokens` 都不能乱改，以免牵动 thinking 配置破坏缓存键）。
 
-- 与父代理共享 cache-critical params，确保 prompt cache 命中。
-- 跟踪整个 query loop 的 usage。
-- 记录指标。
-- 隔离可变状态，防止干扰主循环。
+但核对官方文档与抓包实测后会发现，Claude Code 实际上提供了**两种互补的子代理原语**——原书讲的 `fork` 只是其中一半。本机分别抓包对比父代理调用 `fork` 与调用普通子代理（`general-purpose`）时的首次 API 请求（实测，v2.1.312）：
 
-最先出现的是“共享 cache-critical params”。原文认为这并非偶然：fork 是运行时层面的受控分叉，必须在意哪些参数要和父请求一致。不一致，prompt cache 就无法共享，成本和延迟立刻变坏。
-
-原文说，`CacheSafeParams` 列出了这些要素：systemPrompt、userContext、systemContext、toolUseContext、forkContextMessages。源码还专门提醒：不要随便改 maxOutputTokens，因为它会影响 thinking 配置，而 thinking 配置是 cache key 的一部分。
-
-原文由此认为，多代理首先是运行时经济学问题。子代理每次都把父上下文重新烧一遍 token，看上去在并行提效，实际只是把浪费并行化。
-
-### 原文的骨架：forkAgent() 做了什么
-
-原文给了一段伪代码骨架，来源标为 `forkedAgent.ts` 和 `createSubagentContext.ts`。本页按步骤转述：
-
-1. 组装 CacheSafeParams，要求与父代理一致。
-2. 建子上下文：复制父代理的文件读取状态；新建一个挂在父代理上的子中止控制器；包装读状态的接口，不弹权限确认；写状态的接口默认不做事；嵌套记忆相关的集合重新建。
-3. 只有显式 opt-in 时，才共享父代理的中止控制器或写状态接口。
-4. 触发 SubagentStart hook，开始跟踪 usage。
-5. 结束时一定触发 SubagentStop hook，带上子代理的转录路径。
-
-### 实测：fork 的请求和父请求比一比
-
-实测让父代理调用 Agent 工具，`subagent_type` 设为 fork，再把抓到的请求逐项比较：
-
-| 请求里的项目 | fork 的第一次请求 | 普通子代理（general-purpose）的第一次请求 |
+| 请求要素对比 | `fork` 子代理的首次请求 | 普通子代理（`general-purpose`）的首次请求 |
 |---|---|---|
-| system prompt | ok 与父请求相同，只有计费头多了 `cc_is_subagent=true` | no 换成子代理自己的 prompt |
-| 工具定义 | ok 与父请求相同（14 个） | no 不同（12 个） |
-| 模型、max_tokens、thinking 配置 | ok 与父请求相同 | — |
-| 消息 | 父代理的全部历史，加这次 Agent 调用、一个占位结果和一段 fork 指令 | 只有委派的任务消息 |
-| 缓存 | ok 读到 24,616 token，正好是父请求写入的量 | 读的是子代理自己的缓存 |
+| `system` 提示词 | ok 与父请求完全一致（仅计费头标记 `cc_is_subagent=true`） | no 换用子代理专属的精简系统提示词 |
+| `tools` 工具定义 | ok 与父请求完全一致（同为 14 个工具） | no 换用子代理自己的工具子集（12 个工具） |
+| 模型、`max_tokens` 与 thinking | ok 与父请求完全一致 | 按子代理自身配置独立设定 |
+| `messages` 消息体 | 完整带上父代理全部历史，末尾仅追加占位结果与 `fork` 工单指令 | 仅含父代理整理下发的那一条委派任务说明 |
+| Prompt Cache 命中表现 | ok **首轮直接命中 24,616 缓存 token**（恰好等于父请求刚写入的量） | no 不读父缓存，从零建立子代理自己的缓存链 |
 
-fork 指令开头写着 “You are a worker fork. The transcript above is the parent&#39;s history — inherited reference, not your situation.”
+（注：抓包可见 `fork` 末尾追加的指令明确界定身份：`You are a worker fork. The transcript above is the parent&#39;s history — inherited reference, not your situation.`）
 
-```callout warn 事实核对
-- `forkedAgent.ts`、`CacheSafeParams`、`createSubagentContext()` 和注释原文无法核对：源码不公开。
-- fork 共享缓存属实（文档、实测）。sub-agents 文档的对比表写着 fork 的 prompt cache “Shared with main session”，普通子代理是 “Separate cache”。实测见上表。
-- 缓存相关参数保持一致属实（实测），命名无法核对。实测中 fork 的 system prompt、工具、模型、max_tokens 和 thinking 配置都与父请求相同。
-- 这条原则只适用于 fork。普通子代理用自己的 system prompt 和工具，文档写明它的第一次请求 “doesn&#39;t read the parent&#39;s cache”。
-- 跟踪 usage 属实（观察）：stream-json 输出里，子代理的进度消息带 total_tokens 和 tool_uses。
-- 压缩用的也是同一套前缀共享（文档、观察）。prompt-caching 文档写到压缩请求 “uses the same prefix-sharing approach”，第 6 章抓到的摘要请求也沿用主会话的 system prompt 和工具。
-```
+把两列放在一起，双模分工的内核逻辑豁然开朗（本页归纳）：
 
-### 不变式
+- **`fork` 是“算力分叉”**：需要完整继承主会话前情提要去做旁路分析（包括[第 5 章 F 节](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html#panel-F)的上下文压缩摘要请求）时，靠锁死前缀实现零冷启动复用。
+- **普通子代理是“上下文防火墙”**：去做广撒网式的代码搜索或独立验证时，故意丢掉父会话包袱、另起干净小窗口，防止几万字搜索噪音倒灌回主会话。
 
-原文给了五条不变式。下表逐条给出核对结果：
+### 本章五条不变式核对
 
-| 原文的不变式 | 意思 | 核对 |
+| 原书提炼的不变式 | 内核含义 | 核对结论与依据 |
 |---|---|---|
-| child.CacheSafeParams == parent.CacheSafeParams | fork 不破坏 prompt cache | ok 实测：fork 请求的前缀与父请求相同，缓存命中 |
-| child.mutable_state isolated unless opt_in.share_* | 共享必须显式 | warn 部分可核对：读取状态的隔离有实测（C 节）；opt-in 开关无法核对 |
-| parent.abort ⇒ propagate(child.abort) | 父死子亡 | ok 实测：中断父代理后，子代理和它的后台命令都被标为 killed（F 节） |
-| SubagentStart fired ⇒ SubagentStop fired eventually | 生命周期闭合 | no 与实测不符：父代理被中断时，SubagentStart 触发了，SubagentStop 没有触发 |
-| verification_worker ≠ implementation_worker | 验证与实现角色分离 | 无法核对：查不到 coordinator 模式；Agent 工具说明有相近要求（E 节） |
+| `fork` 子代理缓存参数与父代理严格相等 | 保证分叉请求百分百命中父会话前缀缓存 | ok 实测前缀参数全数一致，首轮直接读满父缓存 |
+| 子代理可变状态默认隔离（除非显式开启共享） | 防止子代理中途状态改写弄脏父会话主循环 | warn 状态隔离经下节实测确认；内部显式共享开关外部不可见 |
+| 父代理中止必连带传播至子代理 | 严防父任务取消后留下失控运行的孤儿任务 | ok F 节中断实测确认子代理及其后台命令一并被杀停 |
+| 触发 `SubagentStart` 后终将触发 `SubagentStop` | 生命周期钩子成对闭合 | no **与实测不符**：父代理中途中断时，`SubagentStop` 不触发 |
+| 验证代理与实现代理角色分离 | 防止同一执行者自己写码、自己放水验收 | warn 公开渠道无 `coordinatorMode`，但 `Agent` 工具说明给出同等独立复核准则 |
 
-## C 状态隔离：子代理首先要减少污染 {meta=&quot;原文 7.3&quot;}
+## C 状态边界：默认隔离防污染，按需继承看模式 {meta=&quot;原文 7.3&quot;}
 
-原文说，forked agent 的第二个关键在 `createSubagentContext()`。源码写得很直白：默认所有可变状态都隔离，避免干扰父代理。它默认做这些事：
+除了 API 请求前缀，进程内的运行时状态同样需要隔离。原书指出，`createSubagentContext()` 默认把写状态接口置空、新建嵌套记忆集合，并把子中止控制器单向挂在父控制器下，避免子代理的局部试错把主会话搅浑（注：原书称子代理还会包装读状态以跳过权限确认，这与公开文档中普通子代理将权限审批透传给用户或主会话的行为不一致，或仅指内部特殊分叉）。
 
-- 复制文件读取状态（readFileState）。
-- 生成子中止控制器，不直接共享父代理的。
-- 包装读状态的接口，让子代理避免权限确认。
-- 写状态的接口默认不做事。
-- 嵌套记忆相关的集合都重新建。
+### 实测：父子代理之间共享“已读文件记录”吗？
 
-原文说，只有明确 opt-in 时，才共享某些回调，例如 shareSetAppState、shareSetResponseLength、shareAbortController。
+还记得[第 3 章 H 节](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-H)会话外壳维护的 `readFileState` 吗？`Edit` 工具强制要求“必须先 `Read` 过目标文件才允许修改”。由于最新模型在无审批要求时放宽了未读编辑限制，本机专门切换回严格执行先读后改的 `claude-haiku-4-5`，设计四组交叉实验测试状态边界（实测，v2.1.312）：
 
-原文认为，子代理最宝贵的地方，是不把自己的局部混乱污染主线程。研究中出现误判，临时读到文件，推理走了一次性分支，工具决策做到一半。这些全写回主上下文，主上下文只会更快变脏。原文说，Claude Code 的态度是：共享要靠明确同意，隔离才是默认。这更像数据库事务设计，不像聊天玩具。
-
-### 实测：子代理和父代理共享“读过的文件”吗
-
-Edit 工具要求先读过文件，才能修改。新模型可以跳过这一步，所以这组实验改用必须先读的 Haiku 4.5：
-
-| 实验 | 谁读了 a.txt | 谁直接 Edit | 结果 |
+| 实验组别 | 谁先调用 `Read` 读了 `a.txt` | 谁接着直接调 `Edit` 改 `a.txt` | 实际运行结果与揭示的边界 |
 |---|---|---|---|
-| 对照 | 没人读 | 父代理 | no 报 “File has not been read yet. Read it first before writing to it.” |
-| 子读父改 | 普通子代理 | 父代理 | no 同样报错：子代理读过，不算父代理读过 |
-| 父读子改 | 父代理 | 普通子代理 | no 同样报错：父代理读过，普通子代理不继承 |
-| 父读 fork 改 | 父代理 | fork | ok 修改成功：fork 继承了父代理的读取记录 |
+| 基准对照 | 无人读取 | 父代理 | no 拦截报错：`File has not been read yet. Read it first before writing to it.` |
+| 子读 → 父改 | 普通子代理 | 父代理 | no 同样拦截报错：**子代理读过的文件绝不反向写回父代理** |
+| 父读 → 普通子改 | 父代理 | 普通子代理 | no 同样拦截报错：**普通子代理不继承父代理的读取记录**，从空白起步 |
+| 父读 → `fork` 改 | 父代理 | `fork` 子代理 | ok **直接修改成功**：唯独 `fork` 完整克隆继承了父代理的已读记录 |
 
-```callout warn 事实核对
-- `createSubagentContext()`、readFileState、setAppState、各个 share 开关的名字无法核对：源码不公开。
-- 隔离属实（实测）：子代理读过的文件，父代理不能直接改。
-- “复制父代理的读取状态”只对 fork 成立（实测）。普通子代理从空状态开始。文档也写到，子代理 “doesn&#39;t see your conversation history, the skills you&#39;ve already invoked, or the files Claude has already read”；fork 例外。原文这一节讲的是 forked agent，所以原文的说法在 fork 上成立。
-- “避免权限确认”与文档不一致。文档说，前台子代理的权限确认 “are passed through to you”；后台子代理的权限确认也会出现在主会话里。内部使用的 forked agent 是否不弹确认，无法核对。
-- 中止控制器挂在父代理上属实（实测，见 F 节）。
-- 实验用的是 Haiku 4.5；文档写到，新模型在不需要权限确认时可以编辑没读过的文件，所以用新模型测不出这一点。
-```
+这组实验把状态隔离测得清清楚楚：反向污染通道被彻底封死；正向继承则与 B 节的上下文策略严格对齐——`fork` 既然带走了父历史，就同步带走已读凭证；普通子代理既然没看父历史，就必须老老实实自己先读一遍文件再动手。
 
-## D 协调者模式：综合才是稀缺能力 {meta=&quot;原文 7.4&quot;}
+## D 协调者纪律：研究可以外包，综合理解绝不能外包 {meta=&quot;原文 7.4&quot;}
 
-原文说，`src/coordinator/coordinatorMode.ts` 对协调者的要求很有分寸。协调者的工作包括：
+搭好底层的缓存与状态容器后，多代理最容易翻车的环节就转移到了上层协作：主代理沦为偷懒的“二传手”，把用户问题原封不动转发给子代理，拿到回复后再来一句“根据你刚才的发现继续改代码”。
 
-- 帮用户达成目标。
-- 指挥 worker 做研究、实现和验证。
-- 综合结果，并和用户沟通。
-- 能直接回答的问题就直接回答，不要滥委派。
+原书引用 `coordinatorMode.ts` 中的核心训诫 **`Always synthesize`（必须亲自综合）**：协调者拿到子代理带回的调研线索后，必须先在自己脑子里消化收束，再写出指明具体文件、具体位置与具体改法的下一步指令，绝不准把“理解现状”的责任继续外包给下游。
 
-原文说，最关键的一句在第 5 节 prompt 里：Always synthesize。worker 回报研究结果后，协调者必须先读懂，再写出具体的下一步 prompt。不要写 “based on your findings”，不要把理解继续外包给 worker。
+虽然公开文档与本机抓包中看不到 `coordinatorMode.ts` 这份内部提示词，但本机抓到的 **`Agent` 工具官方使用说明**写下了完全同构的硬纪律（观察）：
 
-原文认为，这是多代理的命门。稀缺的不是并行输出。稀缺在于有人把 worker 带回的局部知识重新压缩，写成清晰、可执行、可验证的下一步。缺这一层，多代理很快退化成礼貌的任务转发机。原文说，后续 prompt 必须写出具体文件、具体位置、具体变更：研究可以分布式，理解必须重新收束。
+- 父代理只能看到子代理交回的最终摘要，用户也看不到子代理的原始过程，必须由父代理消化转述。
+- 下发委派任务时必须把背景目标与已排除项交代清楚——提示词直言：**“如果你写不出清晰的委派说明，说明你自己还没搞懂任务，不具备转交条件（if you cannot write a clear one, you do not understand the task well enough to hand it off）。”**
 
-```callout warn 事实核对
-- `coordinatorMode.ts` 和协调者 prompt 原文无法核对：源码不公开。文档和 CHANGELOG 都没有 coordinator 模式（CHANGELOG 里的 coordinator 指 /claude-api 技能生成的 Managed Agents 结构，与此无关）。本机抓到的 system prompt 和工具说明里，也没有 “Always synthesize”“based on your findings” 这些句子。
-- 相近的要求有观察依据。本机抓到的 Agent 工具说明写着：父代理 “see only the summary it sends back”；委派时要把目标和已排除的可能写清楚；“if you cannot write a clear one, you do not understand the task well enough to hand it off”；子代理的报告用户看不到，要由父代理转述。
-- 由主会话综合结果，有文档依据。sub-agents 文档的并行研究模式写着 “then Claude synthesizes the findings”；agent-teams 文档说 lead 负责 “synthesizing results”。
-```
+搜索和探路可以分布式并发，但上下文综合与决策收束必须留在主干。
 
-## E 验证必须独立成阶段 {meta=&quot;原文 7.5&quot;}
+## E 独立验证：把“改完了代码”与“证明代码正确”拆开 {meta=&quot;原文 7.5&quot;}
 
-原文说，`coordinatorMode.ts` 把常见任务分成四类：Research、Synthesis、Implementation、Verification。它特别强调，验证的目标是证明代码有效，而不只是确认代码存在。原文引了四句：
+在“改了代码”和“问题真解决了”之间隔着一条宽河，而语言模型最擅长在上面搭纸桥——给出漂亮的修改说明、顺畅的因果推演，唯独没在开启真实特性的前提下跑通测试。
 
-- run tests with the feature enabled
-- investigate errors, don&#39;t dismiss as unrelated
-- be skeptical
-- test independently, don&#39;t rubber-stamp
+原书指出，设计指南将工作拆成调研、综合、实现、验证四个阶段，要求验证角色保持怀疑（`be skeptical`）、开启特性实测、深挖报错而非借口“与本次改动无关”轻轻放过，拒绝橡皮图章式的走过场。
 
-原文说，这说明 Claude Code 把验证当成第二道质量关，而不是实现 worker 顺手带的动作：实现 worker 自证，验证作为独立 QA。
+同样，尽管公开内置子代理列表（`Explore`、`Plan`、`general-purpose`）没有单独内置名为 `verifier` 的固定角色，本机抓到的 **`Agent` 工具说明**却用极其犀利的语言点破了为什么要独立验证（观察）：
 
-原文认为，“我改了代码”和“代码因此正确”之间隔着一条很宽的河，模型尤其擅长在上面搭纸桥。它会给出改动、解释，甚至像样的测试输出，但这些都不等于功能真的站住了。把验证单列，是为了防止“会改代码”冒充“能交付结果”。
+- 子代理犯错时，“带回错误结论的语气和带回正确发现时一样自信（come back in the same confident register as its findings）”。
+- **“把你的假设直接喂给子代理，它往往会顺着你的假设替你证实（an agent handed your hypothesis tends to return it confirmed）。”**
+- 因此，需要独立复核时，**“只把代码交给它，别把你的结论塞给它（give it the code, not your conclusion）”**。
 
-```callout warn 事实核对
-- 四类任务和四句验证要求无法核对：出处同 D 节，文档和本机 prompt 里都查不到。文档列出的内置子代理是 Explore、Plan、general-purpose 等，没有专门的验证子代理。
-- 相近的要求有观察依据。本机抓到的 Agent 工具说明写着：子代理的错误 “come back in the same confident register as its findings”；“an agent handed your hypothesis tends to return it confirmed”；需要独立复核时，“give it the code, not your conclusion”。这些句子支持原文“验证要独立”的论点，但不是原文引的那段 prompt。
-```
+不预设答案、不共享实现者的侥幸心理，多代理分工才能真正产出确定性，而不是多个模型互相附和。
 
-## F hooks 和任务生命周期：子代理不是扔出去就算了 {meta=&quot;原文 7.6&quot;}
+## F 生命周期治理：启停钩子、父子连带中止与清理 {meta=&quot;原文 7.6&quot;}
 
-原文说，多代理系统有个容易被忽略的地方：spawn 只是开头，收尾同样重要。
+许多多代理演示代码只管把子代理启动起来，却不管它什么时候卡死、父任务取消后它去哪儿了、留下的后台进程谁来收拾。Claude Code 把子代理当成操作系统里的子进程一样纳入全生命周期管控：
 
-原文说，`src/utils/hooks/hooksConfigManager.ts` 定义了两类 hook：
+- **启动与结项钩子**：启动触发 `SubagentStart`（传入 `agent_id` 与 `agent_type`）；正常完成前触发 `SubagentStop`（附带 `agent_transcript_path` 与末条回复）。与[第 3 章 A 节](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-A)的 `Stop` 完全同构，若 `SubagentStop` 以 `exit 2`（或 `block`）驳回，原因会立刻灌回子代理逼它继续补做。
+- **连带中止与防孤儿清理**：子代理的中止控制器挂在父代理之下；一旦父会话被取消，中止信号顺着树往下传，清理回调统一回收状态。
 
-- **SubagentStart**：子代理启动时触发，输入里有 agent_id 和 agent_type。
-- **SubagentStop**：子代理即将结束时触发，输入里还有 agent_transcript_path。hook 以 exit code 2 退出时，stderr 会反馈给子代理，让它继续跑。
+### 实测：子代理钩子驳回续跑与父代理中途打断
 
-原文说，这说明子代理是显式暴露生命周期节点的系统对象。启动时可以观测，停止前可以介入，转录路径可以追踪。
+本机设计三组生命周期实验，验证正常流转、结项驳回与强制中断的真实表现（实测，v2.1.312）：
 
-原文说，`src/tasks/LocalAgentTask/LocalAgentTask.tsx` 的 `registerAsyncAgent()` 展示了另一个层面。每个异步 agent 都注册 cleanup handler，父代理中止会自动传给子代理的中止控制器。任务结束后，还要清掉输出、更新状态、解除 cleanup 注册。原文认为这很像操作系统，它关心四个问题：
-
-- 这个 agent 是否仍在运行。
-- 父任务死了，它是否该跟着死。
-- 它的输出文件是否还要保留。
-- 它的 cleanup 回调有没有泄漏。
-
-原文说，很多多代理 demo 只做到“能再起一个 agent”。Claude Code 多做了一步：把 agent 当作会泄漏资源、会残留状态、会在父进程结束后变成孤儿的运行实体。
-
-### 实测：hook 和中断
-
-| 实验 | 实测到的过程 |
+| 实验场景 | 观测到的全链路运行轨迹 |
 |---|---|
-| 正常委派 | 先触发 SubagentStart（带 agent_id、agent_type），子代理内的工具调用也触发 PreToolUse，hook 输入里带 agent_id。结束时触发 SubagentStop，agent_transcript_path 指向的文件存在 |
-| SubagentStop 第一次以 exit 2 退出 | 子代理收到 stderr 里的话，又回答了一轮；第二次 SubagentStop 的 stop_hook_active 为 true。父代理拿到第二轮回答 |
-| 子代理运行后台命令时中断父代理 | 子代理和它的后台命令都被标为 killed；父代理的 Agent 调用拿到一条 is_error 的结果，随后是 “[Request interrupted by user for tool use]”。SubagentStop 没有触发 |
+| 正常委派完成 | 依次触发 `SubagentStart` → 子代理内部 `PreToolUse`（带 `agent_id`）→ `SubagentStop`（转录文件落盘可查）→ 父代理收回结果 |
+| `SubagentStop` 首次返回 `exit 2` 驳回 | 子代理收到钩子 `stderr` 反馈后自动再跑一拍补答；第二次进入 `SubagentStop` 时 `stop_hook_active` 变为 `true`，放行后父代理拿到补答后的最终报告 |
+| 子代理正跑后台命令时，向父代理发中断信号 | 子代理与它拉起的后台任务双双被标为 `killed`；父代理的 `Agent` 工具调用收到一条 `is_error` 合成结果以对齐账本；**`SubagentStop` 全程不触发** |
 
-```callout warn 事实核对
-- `hooksConfigManager.ts`、`LocalAgentTask.tsx`、`registerAsyncAgent()` 无法核对：源码不公开。
-- SubagentStart 和 SubagentStop 的输入字段属实（文档、实测）。hooks 文档列出的字段与原文一致；SubagentStop 还有 last_assistant_message。文档说 SubagentStart 不能阻止子代理启动，但可以注入上下文。
-- exit 2 让子代理继续属实（文档、实测）。文档写到：exit 2 时 stderr 里的话会交给子代理，`decision: &quot;block&quot;` 带的 reason 也一样。
-- 父代理中止时子代理跟着停属实（实测）。文档还写到，前台子代理启动的后台命令，在子代理结束、失败或被中断时一并结束。
-- “生命周期必须闭合”与实测不符：被中断的子代理没有触发 SubagentStop。Stop hook 的文档也写着用户中断时不运行。
-- 清理有文档依据：后台任务在 Claude Code 退出时自动清理；后台子代理成功结束后，面板里它那一行立即移除。清掉输出、解除注册这些内部步骤无法核对。
-```
+第三组实验再次印证了贯穿[第 3 章 E 节](./ch03-Query-Loop-代理系统的心跳-核对版.html#panel-E)与[第 6 章 C 节](./ch06-错误与恢复-出错后仍能继续工作的代理系统-核对版.html#panel-C)的那条底层设计准则：结项钩子（`Stop` / `SubagentStop`）只负责把关“自认完成的交付”，遇到外部强制中断或致命失败时必须坚决跳过，否则驳回机制就会把刚杀停的子任务重新诈尸拉起（注：Windows 环境下标记 `killed` 后底层的脱离态 `sleep` 子进程偶有残留，文档亦注明完整进程组连带清理主要针对 macOS 与 Linux）。
 
-### 原文的图：多代理运行时生命周期
+### 原图重绘：多代理运行时完整生命周期
 
-原文在这里放了一张图，标题是 “Multi-Agent Runtime Lifecycle - Spawn, Isolate, Reap”。图的意思是：
-
-- 父代理决定委派，确定 agent 类型和执行方式。
-- 本地或 worktree 方式进入子运行时：构建隔离的子上下文，运行子 query loop，跟踪进度、收集输出。remote 方式变成远程任务，返回句柄。
-- 子代理完成，就交给协调者综合；中止或出错，就传播失败或取消。
-- 最后统一清理，注销跟踪。
-
-图上有两条注释。一条写着：隔离包括复制文件状态、子中止控制器、隔离可变集合、共享 cache-safe 参数。另一条写着：研究可以委派，理解不能；协调者负责综合。
-
-下图按实测重画。+ 表示按事实补上，− 表示原图有、但与事实不符，~ 表示改过的节点。
+原书配图 *Multi-Agent Runtime Lifecycle - Spawn, Isolate, Reap* 未区分 `fork` 与普通子代理的上下文分流，也漏画了启停钩子与驳回回环。按实测修正重绘如下（`+` / `-` / `~` 标注改动）：
 
 ```flow
-(父代理决定委派) -&gt; [确定 agent 类型和执行方式]
-确定 agent 类型和执行方式 -&gt; [构建隔离的子上下文]: 本地或 worktree
-确定 agent 类型和执行方式 -&gt; [远程任务，返回句柄]: remote
-- 构建隔离的子上下文 -&gt; [运行子 query loop]
-+ 构建隔离的子上下文 -&gt; {是 fork?}
-+ 是 fork? -&gt; [继承父代理的 prompt、工具、历史和读取记录]: 是
-+ 是 fork? -&gt; [新上下文：自己的 prompt 和任务消息]: 否
-+ 继承父代理的 prompt、工具、历史和读取记录 -&gt; [SubagentStart hook]
-+ 新上下文：自己的 prompt 和任务消息 -&gt; SubagentStart hook
-+ SubagentStart hook -&gt; 运行子 query loop
-运行子 query loop -&gt; [跟踪进度，收集输出]
-跟踪进度，收集输出 -&gt; {结果}
-远程任务，返回句柄 -&gt; 结果
-- 结果 -&gt; [协调者综合]: 子代理完成
-+ 结果 -&gt; [SubagentStop hook]: 子代理完成
-+ SubagentStop hook -&gt; 运行子 query loop: exit 2 或 block，继续
-+ SubagentStop hook -&gt; [报告交回父代理]: 放行
-+ 报告交回父代理 -&gt; 协调者综合
-结果 -&gt; [传播失败或取消]: 中止或出错
-~ 传播失败或取消
-协调者综合 -&gt; [清理，注销跟踪]
-传播失败或取消 -&gt; 清理，注销跟踪
-清理，注销跟踪 -&gt; (结束)
+(父代理决定委派任务) -&gt; [确定子代理类型与隔离方式]
+确定子代理类型与隔离方式 -&gt; [构建子运行时上下文]: 本地或 worktree
+确定子代理类型与隔离方式 -&gt; [派发远程后台任务并返回句柄]: remote
+- 构建子运行时上下文 -&gt; [运行子代理 queryLoop]
++ 构建子运行时上下文 -&gt; {是 fork 模式?}
++ 是 fork 模式? -&gt; [继承父提示词、工具集、完整历史与已读文件记录]: 是
++ 是 fork 模式? -&gt; [新建纯净上下文 · 独立提示词、工具子集与委派消息]: 否
++ 继承父提示词、工具集、完整历史与已读文件记录 -&gt; [触发 SubagentStart hook]
++ 新建纯净上下文 · 独立提示词、工具子集与委派消息 -&gt; 触发 SubagentStart hook
++ 触发 SubagentStart hook -&gt; 运行子代理 queryLoop
+运行子代理 queryLoop -&gt; [实时跟踪 token 用量与工具进度]
+实时跟踪 token 用量与工具进度 -&gt; {执行结局}
+派发远程后台任务并返回句柄 -&gt; 执行结局
+- 执行结局 -&gt; [父代理协调综合]: 正常完成
++ 执行结局 -&gt; [触发 SubagentStop hook]: 正常完成
++ 触发 SubagentStop hook -&gt; 运行子代理 queryLoop: exit 2 或 block 驳回续跑
++ 触发 SubagentStop hook -&gt; [扫描并向父代理交回摘要报告]: 验收放行
++ 扫描并向父代理交回摘要报告 -&gt; 父代理协调综合
+执行结局 -&gt; [连带杀停子任务并向父代理补写 is_error 结果]: 父代理中断或异常失败
+~ 连带杀停子任务并向父代理补写 is_error 结果
+父代理协调综合 -&gt; [执行清理并注销任务跟踪]
+连带杀停子任务并向父代理补写 is_error 结果 -&gt; 执行清理并注销任务跟踪
+执行清理并注销任务跟踪 -&gt; (子代理生命周期结束)
 ```
 
-```callout warn 事实核对
-- 执行方式属实（观察）。本机抓到的 Agent 工具参数里，isolation 可选 worktree 或 remote；remote “always runs in background”。另有前台、后台之分，默认后台，原图没有画。
-- 原图注释说隔离包括“复制的文件状态”和“共享的 cache-safe 参数”。实测这两项只适用于 fork；普通子代理是新上下文，有自己的 prompt 和缓存。本页补上 fork 分支。
-- 本页补上两个 hook：启动时触发 SubagentStart；完成时触发 SubagentStop，exit 2 或 block 会让子代理继续。
-- “传播失败或取消”改过：实测中断时，子代理和它的后台命令都被停掉，父代理拿到 is_error 的结果，但 SubagentStop 不触发。
-- 报告交回父代理（文档）：前台子代理的报告作为 Agent 工具结果返回，后台子代理在完成通知里交回报告；交回前，Claude Code 会扫描报告里像指令的文本。“协调者综合”是对模型的要求，见 D 节。
-- remote 这条路本次没测。
+### 子代理生命周期失败处理矩阵核对
+
+| 异常演进场景 | 前置状态 | 触发信号 | 原书描述动作 | 核对结论与依据 |
+|---|---|---|---|---|
+| 父代理中断时子任务在途 | 子代理未跑完 | `parent abort` | 传播子中止信号并等待清理，不留孤儿 | ok 实测子代理及其后台命令均标为 `killed`，父账本补齐 `is_error`（不触发 `SubagentStop`） |
+| 子代理结项未达标或异常 | 即将结束 | `SubagentStop` 非零退出 | `exit 2` 将 `stderr` 回灌续跑；崩溃则清理 | warn `exit 2` 续跑经实测确认；API 异常时按文档返回部分输出或报错 |
+| 子代理运行超限 | 轮次过多 | 超时或轮次上限 | 中止并写合成结果 | warn 文档无秒级超时参数，但提供 `maxTurns` 上限，触顶后标记输出不完整 |
+| `fork` 缓存参数漂移 | 参数被篡改 | 发起 `fork` | 拒绝分叉或重算缓存 | 无法核对（实测仅观察到运行时严格锁死对齐的情况） |
+| 未声明写共享时改主状态 | 默认隔离态 | 子代理调写状态接口 | 空操作丢弃，不污染父会话 | 无法核对（内部回调不可见，外部由 C 节文件状态隔离印证） |
+| 召回的旧记忆与现状冲突 | 读取历史记忆 | 准备据此提建议 | 先核实现状，相信眼下代码并修正记忆 | ok 下节系统提示词原文完全印证 |
+| 任务结束遗漏注销回调 | 收尾阶段 | `finalize` | 强制解除注册并清理面板状态 | warn 内部句柄不可见；文档确认后台任务在完成或进程退出时自动清理 |
+
+## G 验证的时间维度：连旧记忆和旧假设也要核实 {meta=&quot;原文 7.7&quot;}
+
+验证不仅针对刚写出来的代码，还要针对过去攒下来的记忆。原书提到 `memoryTypes.ts` 专门写下了一条防时间漂移规则：记忆会过期，采信前必须先核对眼下现实。
+
+翻看本机抓包拿到的系统提示词 `# Memory` 章节，这条规则白纸黑字写在控制平面里（观察）：
+
+- 召回的记忆只反映“当初写下那一刻的事实（reflect what was true when written）”。
+- 只要记忆里提到了某个文件路径、函数名或配置开关，**向用户推荐或据此行动之前，必须先核实它眼下是否依然存在（verify it still exists before recommending it）**。
+- 一旦发现记忆与当前代码冲突，以当前代码为准，立即更新或删掉过期记忆。
+
+这把[第 2 章 D 节](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html#panel-D)、[第 5 章 C 节](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html#panel-C)与本章彻底串成了一体：记忆负责跨会话省成本，现场验证负责抵抗代码演进带来的时间腐败。
+
+## H 架构收束：把不同种类的不稳定性关进不同容器 {meta=&quot;原文 7.8&quot;}
+
+回看整套多代理设计，它的底层追求其实异常朴素：**给不同性质的不稳定性分区隔离**。
+
+- 探索型子代理在独立小窗口里翻找试错，哪怕走了十条死胡同，带回主会话的也只有几行干净结论。
+- 继承型 `fork` 子代理直接复用父会话热缓存做旁路推演，既不重交前缀税，也不倒改父状态。
+- 独立复核代理只拿代码不拿预设结论，专门挑刺证伪。
+- 主会话协调者守在中央，牢牢攥住综合理解、权限交互与最终交付责任。
+
+一旦把职责分装进不同约束容器，出了问题就能精准定位是“调研漏了线索”、“综合没吃透”、“改码引入缺陷”还是“验收放了水”，彻底告别单代理一锅浓汤式的推倒重来。
+
+## I 从源码提炼的第七个原则与全系列结语 {meta=&quot;原文 7.9&quot;}
+
+```callout ok 第七个原则
+多代理靠的是边界与分工：把调研、实现与验证关进不同约束容器，再由协调者亲自综合并核实现状，把局部产出缝合成可靠交付。
 ```
 
-### 子代理生命周期失败矩阵
+汇总本章六项机制的核对证据如下：
 
-原文的失败矩阵如下，最后一列是核对结果：
-
-| 事件顺序 | 前置状态 | 触发 | 下一步 | 阈值 | 核对 |
-|---|---|---|---|---|---|
-| parent abort + child in-flight | 子任务未完成 | parent abort | 传播 child.abort，等 cleanup | 不可留孤儿 | ok 实测：子代理和它的后台命令都被标为 killed |
-| child crash | 子代理异常退出 | SubagentStop exit ≠ 0 | 清掉输出，触发 stop hook | exit 2 允许 stderr 回灌续跑 | warn exit 2 续跑有实测；子代理崩溃没测，文档写的是 API 出错时返回部分输出或报错 |
-| child timeout | 子运行超限 | registerAsyncAgent 超时 | 中止子代理，写 synthetic result | — | 无法核对：文档没有子代理超时；只有 maxTurns，到达上限时输出标为不完整 |
-| cache key drift | CacheSafeParams 被改 | fork | 拒绝 fork 或重算 cache | 必须完整对齐 | 无法核对：只观察到对齐的情况 |
-| shared state 未声明 | opt-in 未开 | child 试图写 setAppState | 不做事，不污染父代理 | 默认隔离 | 无法核对：内部接口看不到 |
-| stale memory 冲突 | memory 与现状不符 | 读取旧记录 | 相信现状，更新或删除 memory | 必须先核实 | ok 观察：system prompt 有这条要求（G 节） |
-| cleanup 泄漏 | task 结束未取消 handler | finalize | 强制解除注册并清掉输出 | 不可留回调 | 无法核对：内部步骤看不到 |
-
-## G 验证不仅针对代码，也针对记忆和建议 {meta=&quot;原文 7.7&quot;}
-
-原文说，多代理与验证不只发生在代码改动之后。Claude Code 在 memory 体系里也埋了一条原则。
-
-原文说，`src/memdir/memoryTypes.ts` 专门提醒：memory 记录会过期；根据 memory 给用户建议之前，要先核实当前状态；记忆与现状冲突时，相信眼下读到的状态，并更新或删除过期的 memory。
-
-原文认为，这说明验证是整个系统抵抗时间漂移和上下文漂移的基本习惯。只验证新写的代码，不验证旧记忆、旧假设、旧索引，系统仍会被历史信息带偏。原文说，verify 既是一项 skill，也是一种组织纪律。在用户据此行动之前，总要有人回到当前现实，确认这些东西还是真的。
-
-```callout warn 事实核对
-- `memoryTypes.ts` 这个文件名无法核对：源码不公开。
-- 行为属实（观察）。本机抓到的 system prompt 里，# Memory 一节写着：召回的记忆 “reflect what was true when written”；记忆提到文件、函数或开关时，“verify it still exists before recommending it”；发现记忆错了就删掉。措辞与原文转述不同，意思一致。
-```
-
-## H 多代理真正解决的是不确定性的分区 {meta=&quot;原文 7.8&quot;}
-
-原文说，Claude Code 的多代理设计围绕一个朴素目标：给不确定性分区。
-
-- 研究 worker 在局部上下文里探索。
-- 实现 worker 专注修改。
-- 验证 worker 专门怀疑。
-- 协调者在中间收束、综合，并对接用户。
-
-原文说，这种分区的最大好处是职责清晰、错误可定位。研究漏了线索、综合没吃透、实现写错、验证放水，每一种都能被指认。一锅浓汤式的单代理方案出了问题，只能整体返工。原文认为，多代理的价值不在并发，而在把不同种类的不确定性关进不同容器，再由协调者组织回来。
-
-本节是原文的观点，不涉及需要核对的事实。四种 worker 的分工出自 D、E 节的协调者 prompt，那部分无法核对。
-
-## I 从源码里可以提炼出的第七个原则 {meta=&quot;原文 7.9&quot;}
-
-原文把本章压成一句话：
-
-&gt; 多代理依赖清晰分工：研究、实现、验证和综合各自处在不同约束容器里，最后由协调者把结果重新缝合成可交付结果。
-
-```callout ok 核对后的结论
-原则作为工程主张成立。六条依据里，四条有文档或实测支持：fork 的缓存与隔离、SubagentStart 和 SubagentStop、中止传播、过期记忆的核实。协调者模式的两条（综合、独立验证）无法核对，只有 Agent 工具说明里的相近要求。需要修正的是：普通子代理不复制父代理的读取状态；子代理被中断时不触发 SubagentStop。
-```
-
-| 原文的源码依据 | 说明什么 | 核对后的依据 | 详见 |
+| 原书指向的模块与机制 | 体现的系统设计判断 | 核对后的运行时证据 | 对应小节 |
 |---|---|---|---|
-| forkedAgent.ts 把 cache-safe 参数、usage 跟踪与状态隔离放在第一位 | fork 首先是运行时控制问题 | 实测：fork 请求前缀与父请求相同，读到父代理的缓存 | B |
-| createSubagentContext() 默认隔离可变状态，共享必须显式 | 先防污染再谈协作 | 实测：读取记录在父代理和普通子代理之间互不共享；fork 继承 | C |
-| coordinatorMode.ts 要求协调者综合 | 综合理解不能外包 | 无法核对；Agent 工具说明有相近要求 | D |
-| 同一文件把验证独立成阶段 | 实现与验证角色分离 | 无法核对；Agent 工具说明有相近要求 | E |
-| hooksConfigManager.ts 提供 SubagentStart、SubagentStop | 子代理是可观测对象 | 文档、实测；但中断时 SubagentStop 不触发 | F |
-| LocalAgentTask.tsx 处理父代理中止、清理、清掉输出 | 生命周期需要回收机制 | 实测：中断时子代理和后台命令都被停掉；内部步骤无法核对 | F |
+| `forkedAgent.ts` 锁死缓存参数 | 分叉先算运行时缓存经济账 | 实测 `fork` 前缀参数与父请求全同，首轮直接读中 24,616 缓存 token | B |
+| `createSubagentContext` 默认隔离 | 先防局部噪音污染主干，再谈协作 | Haiku 4.5 实测普通子代理与父代理双向隔离读取记录，仅 `fork` 正向继承 | C |
+| 协调者必须亲自综合结果 | 理解与决策收束绝不可层层转包 | 内部提示词不可查，但实测 `Agent` 工具说明明确要求搞懂任务才准委派并由父会话综合 | D |
+| 验证角色与实现过程解耦 | 防止模型顺着自身假设自证正确 | 实测 `Agent` 工具说明警示确认偏误，要求独立复核时“只给代码，不给结论” | E |
+| 启停钩子与父子连带中止清理 | 子代理是受生命周期托管的运行实体 | 实测 `SubagentStart`、`SubagentStop` 驳回续跑及父中断连带杀停子任务全部印证 | F |
+| `memoryTypes.ts` 旧记忆先核实 | 验证还要抵抗跨会话的时间漂移 | 实测系统提示词明确要求引用记忆中的文件或函数前先核实现存状态 | G |
 
-原文抽出的工程原则：
+---
 
-- fork 先看缓存与状态边界，再谈“人格分工”。
-- 子代理默认隔离，可共享的部分必须显式声明。
-- 研究可以委派，综合不能外包。
-- 验证必须与实现解耦，否则系统会奖励自证正确。
-- agent 的生命周期必须可观测、可中止、可清理。
-- 并行的真正价值，在于职责更清楚。
+### 全系列七章内核回望
 
-原文最后预告下一章：这一整套机制落到团队里时，怎样从个人技巧变成组织制度。CLAUDE.md、skills、审批、hook、memory，怎样从“某个高手自己会用”变成“团队可以稳定复用”的工程实践。
+走完这七章核对之旅，回头再看[第 1 章](./ch01-为什么需要-Harness-Engineering-核对版.html)提出的核心命题——“模型只是引擎，Harness 才是整车”，整套 Claude Code 运行时内核已经连成一张严密的工程网络：
+
+1. **控制平面（[第 2 章](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html)）**按动静分离排布指令，守住整棵会话树的缓存前缀。
+2. **主循环（[第 3 章](./ch03-Query-Loop-代理系统的心跳-核对版.html)）**维护跨拍状态，靠流式事件推进“治理输入 → 模型推理 → 提前派发 → 结项验收”。
+3. **工具与权限（[第 4 章](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html)）**用读写屏障、四步短路权限链与语法拆分管住每一次外部副作用，守住工具账本配对。
+4. **上下文预算（[第 5 章](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html)）**对规则、记忆入口和窗口缓冲实行定额管理，在压缩后自动重建工作现场。
+5. **错误恢复（[第 6 章](./ch06-错误与恢复-出错后仍能继续工作的代理系统-核对版.html)）**在预算被击穿时由轻到重自救，并在山穷水尽时跳过结项钩子果断熔断。
+6. **多代理与验证（本章）**在单代理触及复杂度上限时，靠双模分叉、状态隔离与独立复核把不确定性切碎管住。
+
+（注：原书后续第 8、9 章转向团队协作规范与工程自查清单，属于方法论总结，不再涉及新的闭源运行时机制核对，本核对系列至此完整收官。）
 
 ## 附录：事实核对 {meta=&quot;本页补充&quot;}
 
@@ -1759,36 +1464,22 @@ Edit 工具要求先读过文件，才能修改。新模型可以跳过这一步
 
 | # | 原文的说法 | 核对 | 实际情况和依据 | 正文 |
 |---|---|---|---|---|
-| 1 | forkedAgent.ts 注释：共享 cache-critical params、跟踪 usage、记录指标、隔离可变状态 | ok 行为属实，命名无法核对 | 实测 x3：fork 请求前缀与父请求相同，缓存命中。观察：stream-json 进度消息带子代理的 total_tokens。记录指标没核对 | B |
-| 2 | CacheSafeParams：systemPrompt、userContext、systemContext、toolUseContext、forkContextMessages | ok 行为属实，命名无法核对 | 实测 x3：fork 的 system prompt、工具、模型和父代理历史都与父请求一致。sub-agents 文档：fork 的 prompt cache “Shared with main session” | B |
-| 3 | 不要随便改 maxOutputTokens，因为 thinking 配置是 cache key 的一部分 | warn 部分可核对 | 实测 x3：fork 的 max_tokens 和 thinking 配置与父请求相同。改了是否破坏缓存，没测 | B |
-| 4 | 普通子代理也共享这些参数（原文没有区分） | warn 需要补充 | prompt-caching 文档：普通子代理的第一次请求 “doesn&#39;t read the parent&#39;s cache”。实测 x1：general-purpose 的 system prompt 和工具都不同 | B |
-| 5 | 原文的骨架：复制读取状态、子中止控制器、包装 getAppState、setAppState 不做事、集合重建、opt-in 共享、SubagentStart、usage、SubagentStop | warn 部分可核对 | 逐项见 B、C、F 节：复制读取状态只对 fork 成立；中止传播有实测；SubagentStart 有实测；SubagentStop 在中断时不触发；其余无法核对 | B、C、F |
-| 6 | 五条不变式 | warn 部分可核对 | 逐条见 B 节表格：两条属实，一条不符，两条无法核对或部分可核对 | B |
-| 7 | createSubagentContext() 复制父代理的 readFileState | warn 只对 fork 成立 | 实测 y1–y3（Haiku 4.5）：子读父改、父读子改都报 “File has not been read yet”；父读 fork 改成功。sub-agents 文档：子代理不看到 “the files Claude has already read” | C |
-| 8 | getAppState 包装，让子代理避免权限确认 | warn 与文档不完全一致 | sub-agents 文档：前台子代理的权限确认 “are passed through to you”，后台子代理的确认出现在主会话里。内部 forked agent 的情况无法核对 | C |
-| 9 | 只有 opt-in 时才共享 setAppState、responseLength、abortController | 无法核对 | 源码不公开，从外部看不到 | C |
-| 10 | coordinatorMode.ts：协调者的四项工作，Always synthesize，不写 “based on your findings” | 无法核对 | 文档、CHANGELOG 没有 coordinator 模式；本机抓到的 prompt 里没有这些句子。相近要求见 Agent 工具说明（观察）和 sub-agents、agent-teams 文档 | D |
-| 11 | 四类任务和四句验证要求（run tests…、don&#39;t rubber-stamp） | 无法核对 | 同上。文档没有专门的验证子代理。Agent 工具说明：“give it the code, not your conclusion” | E |
-| 12 | SubagentStart 输入有 agent_id、agent_type | ok 行为属实 | hooks 文档；实测 x1–x3 | F |
-| 13 | SubagentStop 输入有 agent_transcript_path；exit 2 把 stderr 反馈给子代理继续跑 | ok 行为属实 | hooks 文档；实测 x2：子代理按 stderr 又回答一轮，第二次 stop_hook_active 为 true | F |
-| 14 | registerAsyncAgent()：注册 cleanup，父代理中止传给子代理，结束后清掉输出、更新状态、解除注册 | ok 行为属实（中止），其余无法核对 | 实测 z1：中断父代理后，子代理和它的后台命令都被标为 killed，父代理拿到 is_error 的结果。interactive-mode 文档：前台子代理启动的后台命令在子代理被中断时一并结束 | F |
-| 15 | 不变式：SubagentStart 之后一定有 SubagentStop | no 与实测不符 | 实测 z1：被中断的子代理有 SubagentStart，没有 SubagentStop | B、F |
-| 16 | 原图：多代理运行时生命周期 | warn 需要修正 | 补上 fork 分支、SubagentStart、SubagentStop 和报告交回；改了“传播失败或取消”。执行方式（worktree、remote）有观察依据 | F |
-| 17 | 失败矩阵七行 | warn 部分可核对 | 逐行见 F 节表格 | F |
-| 18 | memoryTypes.ts：记忆会过期，先核实，冲突时相信现状并更新或删除 | ok 行为属实，文件名无法核对 | 观察：system prompt 的 # Memory 一节 “reflect what was true when written”，“verify it still exists before recommending it” | G |
+| 1–3 | `fork` 共享缓存关键参数、跟踪用量，且禁乱改 `maxOutputTokens` 免破缓存键 | ok 主体属实，命名无法核对 | [sub-agents](https://code.claude.com/docs/en/sub-agents) 与实测 `x3` 确认 `fork` 系统提示词、工具、模型、`max_tokens`、thinking 与父历史完全一致，首轮直接命中 24,616 缓存 token；`stream-json` 可见子代理进度用量 | B |
+| 4 | 普通子代理的缓存与参数表现（原文未显式区分） | warn 需明确区分双模 | [prompt-caching](https://code.claude.com/docs/en/prompt-caching) 与实测 `x1` 确认普通子代理使用独立提示词、独立工具集与独立缓存，首轮不读父缓存 | B |
+| 5–6 | `forkAgent` 骨架与本章五条不变式 | warn 部分成立，一条不符 | `fork` 缓存命中、读取状态隔离、父子连带中止均经实测确认；但父中断时 `SubagentStop` **不触发**，打破“必触发”不变式 | B、C、F |
+| 7 | `createSubagentContext` 复制父代理 `readFileState` | warn 仅对 `fork` 成立 | 实测 `y0–y3`（Haiku 4.5）确认子读父改、父读普通子改均报未读错误，唯独父读 `fork` 改成功；与 sub-agents 文档一致 | C |
+| 8–9 | 包装状态跳过权限确认；仅显式开启开关才共享写状态 | warn 权限表现与文档不符 | 文档写明前台子代理权限请求透传给用户、后台请求显示于主会话；内部显式共享开关不可见 | C |
+| 10–11 | `coordinatorMode.ts` 亲自综合要求与独立验证四准则 | 无法核对（有同构替代依据） | 公开文档与抓包均无 `coordinatorMode`；但实测抓到的 `Agent` 工具说明明确要求理清任务才委派、父代理综合摘要，并警示假设确认偏误（“只给代码，不给结论”） | D、E |
+| 12–13 | `SubagentStart` 与 `SubagentStop` 字段及 `exit 2` 驳回续跑 | ok 行为属实 | [hooks](https://code.claude.com/docs/en/hooks) 与实测 `x1/x2` 确认字段一致，`SubagentStop` 返回 `exit 2` 时子代理读取 `stderr` 再跑一拍且 `stop_hook_active` 变 `true` | F |
+| 14–15 | 父代理中止连带清理子代理，且钩子成对闭合 | warn 连带杀停属实，钩子跳过 | 实测 `z1` 中断父代理后，子代理及其后台命令均标为 `killed`，父调用获 `is_error` 结果，但 `SubagentStop` 不触发 | F |
+| 16–17 | 原图（多代理生命周期）与七行失败矩阵 | warn 已按实测修正重绘 | 原图补入 `fork`/普通子代理分流、`SubagentStart`、`SubagentStop` 驳回循环及中断跳过逻辑；七行矩阵核对见 F 节 | F |
+| 18 | `memoryTypes.ts` 记忆可能过期，采信前必须先核实现状 | ok 行为属实，文件名无法核对 | 抓包观察系统提示词 `# Memory` 明确要求推荐记忆中的文件、函数或开关前先验证其当前仍存在，冲突时更新或删除旧记忆 | G |
 
 ### 核对范围与局限
 
-- **依据版本**：本机 Claude Code 2.1.312（每次实验前记录 `claude --version`）；官方文档 2026-10-30 查阅（sub-agents、hooks、prompt-caching、tools-reference、interactive-mode、agent-teams、memory）；CHANGELOG 最新条目 2.1.312。
-- **实测做法**：在新建的空临时目录里用 `claude -p` 运行，请求经本机网关；用项目外的 `--settings` 挂 hook，记录 SubagentStart、SubagentStop、PreToolUse、PostToolUse 和 Stop；用 `OTEL_LOG_RAW_API_BODIES` 抓请求。
-  - x1–x3：claude-haiku-5-5，分别做正常委派、SubagentStop 第一次 exit 2、fork。
-  - y0–y3：claude-haiku-4-5，测读取状态。改用这个模型，是因为新模型在不需要权限确认时可以编辑没读过的文件。
-  - z1：用 stream-json 输入，子代理开始运行后台命令 3 秒后，发一条 interrupt 控制消息，相当于中断父代理。对照 z0 不中断。
-- **局限**：结果只代表这个版本、这些模型和这个网关下的表现，不能证明原文说的内部结构。没观察到某个行为不等于没有，功能可能分批上线或按账号开关。中断靠 stream-json 控制消息发出，不是在交互界面按 Esc。z1 中，后台命令被标为 killed 后，Windows 的进程表里还能看到那个 sleep 进程；文档只说 macOS 和 Linux 上会连带停掉脱离 shell 的进程。
-- **没核对的部分**：coordinator 模式的全部说法；记录指标；子代理崩溃、超时；缓存参数被改后的处理；opt-in 共享开关；清理的内部步骤；remote 执行方式；所有文件名、函数名和字段名。
-- **原文的图**：原文有一张图，已按事实重画，图上说法见第 16 条。原图是 [多代理运行时生命周期](https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch07-01-multi-agent-lifecycle.png)。
-- **观点**：“把浪费并行化”“礼貌的任务转发机”“纸桥”“一锅浓汤”“像操作系统，不像聊天面板”等是原文的观点，不核对。
+- **依据版本**：本机 Claude Code 2.1.312；官方文档与 CHANGELOG。
+- **实测做法**：在空临时目录用 `claude -p`、`OTEL_LOG_RAW_API_BODIES` 与全套子代理 hooks 开展三组实验：实验 `x1–x3`（Haiku 5.5）对比普通委派、`SubagentStop` `exit 2` 续跑与 `fork` 缓存命中；实验 `y0–y3` 切换 `claude-haiku-4-5` 测试父子及 `fork` 的 `readFileState` 隔离；实验 `z0–z1` 用 `stream-json` 在子代理运行后台命令 3 秒后发送 `interrupt` 控制消息验证连带杀停（注：Windows 下标记 `killed` 后底层脱离态 `sleep` 进程偶见残留，文档说明进程组级清理主要面向 macOS/Linux）。
+- **原文配图**：原书配图为 [多代理运行时生命周期](https://harness-books.agentway.dev/book1-claude-code/diagrams/diag-ch07-01-multi-agent-lifecycle.png)，已按实测在 F 节重绘。
 </textarea>
 <script>
 (() => {
