@@ -775,7 +775,7 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 </div>
 <main class="am-doc">
 <header class="am-head"><h1>多代理与验证：用分工和验证管理不稳定性</h1><p class="am-sub">《Harness Engineering：Claude Code 设计指南》第 7 章解读 · 双模分叉、状态隔离、协调综合与独立验证</p><div class="am-head-meta"><span><b>source</b>https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-agent-and-verification.html</span></div><div class="am-intro am-md"><div class="am-md"><p>原文：<a href="https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-agent-and-verification.html">第 7 章 多代理与验证：用分工和验证管理不稳定性</a></p>
-<p>系列导览：<a href="./ch01-%E4%B8%BA%E4%BB%80%E4%B9%88%E9%9C%80%E8%A6%81-Harness-Engineering-%E6%A0%B8%E5%AF%B9%E7%89%88.html">1 总纲</a> · <a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html">2 控制平面</a> · <a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html">3 主循环</a> · <a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html">4 工具与权限</a> · <a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html">5 上下文预算</a> · <a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html">6 错误恢复</a> · <strong>7 多代理与验证</strong></p>
+<p>系列导览：<a href="./ch00-%E4%B8%80%E9%A1%B5%E7%9C%8B%E6%87%82-Agent-Harness-%E6%A0%B8%E5%AF%B9%E7%89%88.html">0 总览</a> · <a href="./ch01-%E4%B8%BA%E4%BB%80%E4%B9%88%E9%9C%80%E8%A6%81-Harness-Engineering-%E6%A0%B8%E5%AF%B9%E7%89%88.html">1 总纲</a> · <a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html">2 控制平面</a> · <a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html">3 主循环</a> · <a href="./ch04-%E5%B7%A5%E5%85%B7-%E6%9D%83%E9%99%90%E4%B8%8E%E4%B8%AD%E6%96%AD-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BB%A3%E7%90%86%E4%B8%8D%E8%83%BD%E7%9B%B4%E6%8E%A5%E7%A2%B0%E4%B8%96%E7%95%8C-%E6%A0%B8%E5%AF%B9%E7%89%88.html">4 工具与权限</a> · <a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html">5 上下文预算</a> · <a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html">6 错误恢复</a> · <strong>7 多代理与验证</strong></p>
 <p>一句话结论：多代理的核心价值不在于堆砌并发，而在于给不确定性划出清晰边界。经官方文档、抓包对比与多组实测核对，核心论点成立。<code>fork</code> 锁死前缀参数共享父缓存、普通子代理默认隔离上下文与读取状态、协调者禁止把理解外包、父代理中断连带回收子任务，共同把子代理管成了受控的运行时实体。</p>
 <p>作为全系列内核篇的收官章，前六章建立的核心机制在这里全数交汇。<a href="./ch02-Prompt-%E4%B8%8D%E6%98%AF%E4%BA%BA%E6%A0%BC-Prompt-%E6%98%AF%E6%8E%A7%E5%88%B6%E5%B9%B3%E9%9D%A2-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-E">第 2 章 E 节</a>与<a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-F">第 5 章 F 节</a>的缓存前缀树，直接演化为本章 <code>fork</code> 子代理的零冷启动分叉。<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-H">第 3 章 H 节</a>的已读文件状态，成为区分“继承现场”与“纯净隔离”的试金石。<a href="./ch03-Query-Loop-%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F%E7%9A%84%E5%BF%83%E8%B7%B3-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-A">第 3 章 A、E 节</a>与<a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-C">第 6 章 C 节</a>的结项把关和中断补账规则，原样复刻到了 <code>SubagentStop</code> 与父子中止链上。而本章对过期记忆的核实要求，又反向补齐了<a href="./ch05-%E4%B8%8A%E4%B8%8B%E6%96%87%E6%B2%BB%E7%90%86-Memory-CLAUDE-md-%E4%B8%8E-Compact-%E6%98%AF%E9%A2%84%E7%AE%97%E5%88%B6%E5%BA%A6-%E6%A0%B8%E5%AF%B9%E7%89%88.html#panel-C">第 5 章 C 节</a>长期记忆的时间防线。</p>
 <p>对照实测与公开文档，原书有四处判断需要修正。第一，“复制父代理已读文件状态并共享缓存”仅对 <code>fork</code> 成立，普通子代理一律从空状态与独立缓存起步。第二，原书不变式称 <code>SubagentStart</code> 后必有 <code>SubagentStop</code>，实测父代理中途被打断时子代理直接杀停，不会触发 <code>SubagentStop</code>。第三，普通子代理并非静默跳过权限确认，文档明确写明权限请求会透传回用户或主会话。第四，原书引用的 <code>coordinatorMode.ts</code> 原句在公开渠道不可查，但实测抓到的 <code>Agent</code> 工具说明包含高度一致的防甩锅与独立复核准则。闭源内部命名见附录。</p>
@@ -1121,7 +1121,7 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 <li>**错误恢复（<a href="./ch06-%E9%94%99%E8%AF%AF%E4%B8%8E%E6%81%A2%E5%A4%8D-%E5%87%BA%E9%94%99%E5%90%8E%E4%BB%8D%E8%83%BD%E7%BB%A7%E7%BB%AD%E5%B7%A5%E4%BD%9C%E7%9A%84%E4%BB%A3%E7%90%86%E7%B3%BB%E7%BB%9F-%E6%A0%B8%E5%AF%B9%E7%89%88.html">第 6 章</a>）**在预算被击穿时由轻到重自救，并在山穷水尽时跳过结项钩子果断熔断。</li>
 <li>**多代理与验证（本章）**在单代理触及复杂度上限时，靠双模分叉、状态隔离与独立复核把不确定性切碎管住。</li>
 </ol>
-<p>（注：原书后续第 8、9 章转向团队协作规范与工程自查清单，属于方法论总结，不再涉及新的闭源运行时机制核对，本核对系列至此完整收官。）</p>
+<p>（注：原书第 8 章讲团队落地，第 9 章把全书压成十条原则，附录 A 是检查清单。全书串讲见<a href="./ch00-%E4%B8%80%E9%A1%B5%E7%9C%8B%E6%87%82-Agent-Harness-%E6%A0%B8%E5%AF%B9%E7%89%88.html">一页看懂 Agent Harness</a>，那里把七章内容按 harness 的七层串成一张图，并对上十条原则；第 8 章和附录还没有做解读页。）</p>
 </div></div>
 </section>
 <section class="am-panel" id="panel-J">
@@ -1234,7 +1234,7 @@ html[data-theme="paper"] .am-md table { font-family: var(--font-sans); }
 <div class="am-lightbox-canvas am-diagram"></div>
 </div>
 </div>
-<footer class="am-colophon">Generated by <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">Answer me with HTML</a> 0.4.14 · 2026-12-04 15:25</footer>
+<footer class="am-colophon">Generated by <a href="https://github.com/QingYunA/answer-me-with-html" target="_blank" rel="noopener">Answer me with HTML</a> 0.4.14 · 2026-12-15 14:44</footer>
 <textarea id="am-source" hidden readonly aria-hidden="true">---
 template: doc
 title: 多代理与验证：用分工和验证管理不稳定性
@@ -1243,7 +1243,7 @@ source: https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-ag
 ---
 原文：[第 7 章 多代理与验证：用分工和验证管理不稳定性](https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-agent-and-verification.html)
 
-系列导览：[1 总纲](./ch01-为什么需要-Harness-Engineering-核对版.html) · [2 控制平面](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html) · [3 主循环](./ch03-Query-Loop-代理系统的心跳-核对版.html) · [4 工具与权限](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html) · [5 上下文预算](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html) · [6 错误恢复](./ch06-错误与恢复-出错后仍能继续工作的代理系统-核对版.html) · **7 多代理与验证**
+系列导览：[0 总览](./ch00-一页看懂-Agent-Harness-核对版.html) · [1 总纲](./ch01-为什么需要-Harness-Engineering-核对版.html) · [2 控制平面](./ch02-Prompt-不是人格-Prompt-是控制平面-核对版.html) · [3 主循环](./ch03-Query-Loop-代理系统的心跳-核对版.html) · [4 工具与权限](./ch04-工具-权限与中断-为什么代理不能直接碰世界-核对版.html) · [5 上下文预算](./ch05-上下文治理-Memory-CLAUDE-md-与-Compact-是预算制度-核对版.html) · [6 错误恢复](./ch06-错误与恢复-出错后仍能继续工作的代理系统-核对版.html) · **7 多代理与验证**
 
 一句话结论：多代理的核心价值不在于堆砌并发，而在于给不确定性划出清晰边界。经官方文档、抓包对比与多组实测核对，核心论点成立。`fork` 锁死前缀参数共享父缓存、普通子代理默认隔离上下文与读取状态、协调者禁止把理解外包、父代理中断连带回收子任务，共同把子代理管成了受控的运行时实体。
 
@@ -1456,7 +1456,7 @@ source: https://harness-books.agentway.dev/book1-claude-code/chapter-07-multi-ag
 5. **错误恢复（[第 6 章](./ch06-错误与恢复-出错后仍能继续工作的代理系统-核对版.html)）**在预算被击穿时由轻到重自救，并在山穷水尽时跳过结项钩子果断熔断。
 6. **多代理与验证（本章）**在单代理触及复杂度上限时，靠双模分叉、状态隔离与独立复核把不确定性切碎管住。
 
-（注：原书后续第 8、9 章转向团队协作规范与工程自查清单，属于方法论总结，不再涉及新的闭源运行时机制核对，本核对系列至此完整收官。）
+（注：原书第 8 章讲团队落地，第 9 章把全书压成十条原则，附录 A 是检查清单。全书串讲见[一页看懂 Agent Harness](./ch00-一页看懂-Agent-Harness-核对版.html)，那里把七章内容按 harness 的七层串成一张图，并对上十条原则；第 8 章和附录还没有做解读页。）
 
 ## 附录：事实核对 {meta=&quot;本页补充&quot;}
 
