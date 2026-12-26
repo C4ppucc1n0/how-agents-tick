@@ -45,5 +45,4 @@
 ## 页面怎么来的
 
 - 页面用 answer-me-with-html（`am`）生成，模板为 `template: doc`，输出是带内嵌样式与脚本的单个 HTML 文件，不依赖外部资源。
-- 写作与核对规则见 [`CLAUDE.md`](./CLAUDE.md)（通用原则）和 [`claude_src/CLAUDE.md`](./claude_src/CLAUDE.md)（source 系列专用规则）。
 - 每个页面顶部都有原文链接和核对依据，正文中的“**本页归纳**”“**示意**”“**事实核对**”“**无法核对**”等标记用来区分原文内容与本页补充或修正的内容。
